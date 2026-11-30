@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 
@@ -19,6 +20,7 @@ const (
 	defaultPage     = 1
 	defaultPageSize = 20
 	maxPageSize     = 100
+	maxQueryRunes   = 100
 )
 
 // Handler 处理剧集目录相关请求。
@@ -59,6 +61,16 @@ type seriesListResponse struct {
 	Page     int              `json:"page"`
 	PageSize int              `json:"page_size"`
 	Total    int64            `json:"total"`
+	HasMore  bool             `json:"has_more"`
+}
+
+type categoryResponse struct {
+	Category    string `json:"category"`
+	SeriesCount int64  `json:"series_count"`
+}
+
+type categoryListResponse struct {
+	Items []categoryResponse `json:"items"`
 }
 
 type seriesDetailResponse struct {
@@ -80,8 +92,15 @@ func (h *Handler) List(c *gin.Context) {
 		return
 	}
 
+	query := strings.TrimSpace(c.Query("q"))
+	if utf8.RuneCountInString(query) > maxQueryRunes {
+		httpx.Fail(c, http.StatusBadRequest, httpx.CodeInvalidArgument, "q 长度不能超过 100 个字符")
+		return
+	}
+
 	result, err := h.repo.List(c.Request.Context(), repository.ListFilter{
 		Category: strings.TrimSpace(c.Query("category")),
+		Query:    query,
 		Page:     page,
 		PageSize: pageSize,
 	})
@@ -101,7 +120,24 @@ func (h *Handler) List(c *gin.Context) {
 		Page:     page,
 		PageSize: pageSize,
 		Total:    result.Total,
+		HasMore:  int64(page)*int64(pageSize) < result.Total,
 	})
+}
+
+// Categories 处理 GET /api/v1/categories，返回分类及其剧集数量。
+func (h *Handler) Categories(c *gin.Context) {
+	items, err := h.repo.Categories(c.Request.Context())
+	if err != nil {
+		h.logger.ErrorContext(c.Request.Context(), "count categories failed", slog.Any("error", err))
+		httpx.Fail(c, http.StatusInternalServerError, httpx.CodeInternal, "internal server error")
+		return
+	}
+
+	resp := make([]categoryResponse, 0, len(items))
+	for _, item := range items {
+		resp = append(resp, categoryResponse{Category: item.Category, SeriesCount: item.Count})
+	}
+	httpx.OK(c, categoryListResponse{Items: resp})
 }
 
 // Get 处理 GET /api/v1/series/:id。

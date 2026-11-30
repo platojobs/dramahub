@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -40,8 +41,15 @@ type Episode struct {
 // ListFilter 是剧集列表的查询条件。
 type ListFilter struct {
 	Category string
+	Query    string
 	Page     int
 	PageSize int
+}
+
+// CategoryCount 是分类及其剧集数量。
+type CategoryCount struct {
+	Category string
+	Count    int64
 }
 
 // SeriesPage 是分页后的剧集列表。
@@ -71,13 +79,24 @@ const (
 	episodeColumns = `id, series_id, episode_number, title, duration_seconds, play_url, is_locked, created_at, updated_at`
 )
 
-// List 按分类与分页查询剧集，并返回总数。
+// List 按分类、关键词与分页查询剧集，并返回总数。
 func (r *SeriesRepository) List(ctx context.Context, filter ListFilter) (SeriesPage, error) {
-	where := ""
-	args := make([]any, 0, 1)
+	conditions := make([]string, 0, 2)
+	args := make([]any, 0, 3)
+
 	if filter.Category != "" {
-		where = " WHERE category = ?"
+		conditions = append(conditions, "category = ?")
 		args = append(args, filter.Category)
+	}
+	if filter.Query != "" {
+		pattern := likePattern(filter.Query)
+		conditions = append(conditions, "(title LIKE ? ESCAPE '!' OR description LIKE ? ESCAPE '!')")
+		args = append(args, pattern, pattern)
+	}
+
+	where := ""
+	if len(conditions) > 0 {
+		where = " WHERE " + strings.Join(conditions, " AND ")
 	}
 
 	var total int64
@@ -107,6 +126,35 @@ func (r *SeriesRepository) List(ctx context.Context, filter ListFilter) (SeriesP
 	}
 
 	return SeriesPage{Items: items, Total: total}, nil
+}
+
+// Categories 统计每个非空分类下的剧集数量，按数量倒序、分类名升序返回。
+func (r *SeriesRepository) Categories(ctx context.Context) ([]CategoryCount, error) {
+	const query = "SELECT category, COUNT(*) FROM series WHERE category <> '' GROUP BY category ORDER BY COUNT(*) DESC, category ASC"
+	rows, err := r.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("count categories: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]CategoryCount, 0, 8)
+	for rows.Next() {
+		var item CategoryCount
+		if err := rows.Scan(&item.Category, &item.Count); err != nil {
+			return nil, fmt.Errorf("scan category: %w", err)
+		}
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate categories: %w", err)
+	}
+	return items, nil
+}
+
+// likePattern 把用户关键词转为安全的 LIKE 模式，转义 ! % _ 三个特殊字符。
+func likePattern(keyword string) string {
+	escaped := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(keyword)
+	return "%" + escaped + "%"
 }
 
 // GetByID 查询单个剧集及其全部分集；不存在时返回 ErrNotFound。

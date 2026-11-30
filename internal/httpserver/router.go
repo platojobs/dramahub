@@ -45,6 +45,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	seriesHandler := series.NewHandler(deps.SeriesRepository, deps.Logger)
 	api.GET("/series", seriesHandler.List)
 	api.GET("/series/:id", seriesHandler.Get)
+	api.GET("/categories", seriesHandler.Categories)
 
 	return router
 }

@@ -91,6 +91,10 @@ curl -i http://127.0.0.1:8080/api/v1/series/1
 | `page` | 否 | `1` | 页码，从 1 开始 |
 | `page_size` | 否 | `20` | 每页条数，最大 100 |
 | `category` | 否 | 空 | 按分类精确过滤 |
+| `q` | 否 | 空 | 关键词，匹配标题或简介，最长 100 个字符 |
+
+`q` 为包含匹配（`%keyword%`），特殊字符 `%`、`_`、`!` 会被转义，按字面量处理。
+数据库使用 `utf8mb4_0900_ai_ci` 排序规则，中英文匹配均不区分大小写。
 
 响应示例：
 
@@ -113,10 +117,35 @@ curl -i http://127.0.0.1:8080/api/v1/series/1
     ],
     "page": 1,
     "page_size": 20,
-    "total": 1
+    "total": 1,
+    "has_more": false
   }
 }
 ```
+
+`has_more` 表示当前页之后是否还有数据（`page * page_size < total`）。
+
+关键词搜索以 `%keyword%` 形式匹配，前导通配符无法利用 B 树索引，当前在数据量较大时是全表扫描；
+`category` 过滤可命中 `idx_series_category`。后续如需大规模搜索，可引入 MySQL FULLTEXT（ngram 分词）或外部搜索引擎。
+
+### GET /api/v1/categories
+
+返回各分类及其剧集数量，按数量倒序、分类名升序。
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "items": [
+      { "category": "drama", "series_count": 2 },
+      { "category": "sci-fi", "series_count": 1 }
+    ]
+  }
+}
+```
+
+仅统计分类非空的数据，计数口径与 `GET /api/v1/series?category=xxx` 的 `total` 一致。
 
 ### GET /api/v1/series/:id
 
