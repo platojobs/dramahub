@@ -1,0 +1,10 @@
+.git
+.gitignore
+.dockerignore
+bin
+coverage.out
+*.test
+*.log
+.DS_Store
+.idea
+.vscode
