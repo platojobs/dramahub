@@ -9,11 +9,14 @@ import (
 
 // 业务错误码：0 表示成功，其余按 HTTP 状态码前缀 + 两位序号编排。
 const (
-	CodeOK              = 0
-	CodeInvalidArgument = 40001
-	CodeNotFound        = 40401
-	CodePayloadTooLarge = 41301
-	CodeInternal        = 50001
+	CodeOK               = 0
+	CodeInvalidArgument  = 40001
+	CodeEpisodeLocked    = 40301
+	CodePlayURLExpired   = 40302
+	CodeInvalidSignature = 40303
+	CodeNotFound         = 40401
+	CodePayloadTooLarge  = 41301
+	CodeInternal         = 50001
 )
 
 // RequestIDKey 是请求 ID 在 gin.Context 中的键。

@@ -31,14 +31,24 @@ const (
 	DefaultDBMaxIdleConns    = 10
 	DefaultDBConnMaxLifetime = 30 * time.Minute
 	DefaultDBConnMaxIdleTime = 5 * time.Minute
+
+	DefaultPlaybackSigningSecret = "dramahub-dev-secret"
+	DefaultPlaybackURLTTL        = 10 * time.Minute
 )
 
 // Config 汇总服务运行所需的全部配置。
 type Config struct {
-	Env  string
-	HTTP HTTPConfig
-	Log  LogConfig
-	DB   DBConfig
+	Env      string
+	HTTP     HTTPConfig
+	Log      LogConfig
+	DB       DBConfig
+	Playback PlaybackConfig
+}
+
+// PlaybackConfig 描述播放地址签名相关配置。
+type PlaybackConfig struct {
+	SigningSecret string
+	URLTTL        time.Duration
 }
 
 // HTTPConfig 描述 HTTP 服务层的配置。
@@ -102,6 +112,10 @@ func Load() (Config, error) {
 			ConnMaxLifetime: DefaultDBConnMaxLifetime,
 			ConnMaxIdleTime: DefaultDBConnMaxIdleTime,
 		},
+		Playback: PlaybackConfig{
+			SigningSecret: envString("PLAYBACK_SIGNING_SECRET", DefaultPlaybackSigningSecret),
+			URLTTL:        DefaultPlaybackURLTTL,
+		},
 	}
 
 	var err error
@@ -140,6 +154,9 @@ func Load() (Config, error) {
 	if cfg.DB.ConnMaxIdleTime, err = envDuration("DB_CONN_MAX_IDLE_TIME", DefaultDBConnMaxIdleTime); err != nil {
 		return Config{}, err
 	}
+	if cfg.Playback.URLTTL, err = envDuration("PLAYBACK_URL_TTL", DefaultPlaybackURLTTL); err != nil {
+		return Config{}, err
+	}
 	if raw := strings.TrimSpace(os.Getenv("LOG_LEVEL")); raw != "" {
 		if err := cfg.Log.Level.UnmarshalText([]byte(strings.ToLower(raw))); err != nil {
 			return Config{}, fmt.Errorf("配置项 LOG_LEVEL 非法: %q（可选值 debug/info/warn/error）", raw)
@@ -162,6 +179,9 @@ func (c Config) validate() error {
 	}
 	if c.HTTP.MaxBodyBytes < 1 {
 		return fmt.Errorf("配置项 HTTP_MAX_BODY_BYTES 非法: %d（需大于 0）", c.HTTP.MaxBodyBytes)
+	}
+	if len(c.Playback.SigningSecret) < 16 {
+		return fmt.Errorf("配置项 PLAYBACK_SIGNING_SECRET 非法: 长度需不少于 16 个字符")
 	}
 
 	if strings.TrimSpace(c.DB.Host) == "" {

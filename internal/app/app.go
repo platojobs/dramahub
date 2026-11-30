@@ -13,6 +13,7 @@ import (
 	"github.com/platojobs/dramahub/internal/config"
 	"github.com/platojobs/dramahub/internal/database"
 	"github.com/platojobs/dramahub/internal/httpserver"
+	"github.com/platojobs/dramahub/internal/playback"
 	"github.com/platojobs/dramahub/internal/repository"
 )
 
@@ -49,6 +50,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		CORSOrigins:      cfg.HTTP.CORSAllowedOrigins,
 		ReadinessChecks:  checks,
 		SeriesRepository: repository.NewSeriesRepository(db),
+		PlaybackSigner:   playback.NewSigner(cfg.Playback.SigningSecret, cfg.Playback.URLTTL),
 		MaxBodyBytes:     cfg.HTTP.MaxBodyBytes,
 	})
 

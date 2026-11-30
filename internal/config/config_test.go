@@ -74,6 +74,12 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.DB.ConnMaxIdleTime != config.DefaultDBConnMaxIdleTime {
 		t.Errorf("DB.ConnMaxIdleTime = %v, want %v", cfg.DB.ConnMaxIdleTime, config.DefaultDBConnMaxIdleTime)
 	}
+	if cfg.Playback.SigningSecret != config.DefaultPlaybackSigningSecret {
+		t.Errorf("Playback.SigningSecret = %q, want %q", cfg.Playback.SigningSecret, config.DefaultPlaybackSigningSecret)
+	}
+	if cfg.Playback.URLTTL != config.DefaultPlaybackURLTTL {
+		t.Errorf("Playback.URLTTL = %v, want %v", cfg.Playback.URLTTL, config.DefaultPlaybackURLTTL)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -98,6 +104,8 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("DB_MAX_IDLE_CONNS", "20")
 	t.Setenv("DB_CONN_MAX_LIFETIME", "10m")
 	t.Setenv("DB_CONN_MAX_IDLE_TIME", "2m")
+	t.Setenv("PLAYBACK_SIGNING_SECRET", "another-secret-123456")
+	t.Setenv("PLAYBACK_URL_TTL", "2m")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -160,6 +168,12 @@ func TestLoadOverrides(t *testing.T) {
 	if cfg.DB.ConnMaxIdleTime != 2*time.Minute {
 		t.Errorf("DB.ConnMaxIdleTime = %v, want 2m", cfg.DB.ConnMaxIdleTime)
 	}
+	if cfg.Playback.SigningSecret != "another-secret-123456" {
+		t.Errorf("Playback.SigningSecret = %q, want another-secret-123456", cfg.Playback.SigningSecret)
+	}
+	if cfg.Playback.URLTTL != 2*time.Minute {
+		t.Errorf("Playback.URLTTL = %v, want 2m", cfg.Playback.URLTTL)
+	}
 }
 
 func TestLoadInvalidValues(t *testing.T) {
@@ -183,6 +197,8 @@ func TestLoadInvalidValues(t *testing.T) {
 		{name: "invalid db max open conns", key: "DB_MAX_OPEN_CONNS", value: "0", wantErr: "DB_MAX_OPEN_CONNS"},
 		{name: "invalid db max idle conns", key: "DB_MAX_IDLE_CONNS", value: "30", wantErr: "DB_MAX_IDLE_CONNS"},
 		{name: "invalid db conn max lifetime", key: "DB_CONN_MAX_LIFETIME", value: "forever", wantErr: "DB_CONN_MAX_LIFETIME"},
+		{name: "too short playback secret", key: "PLAYBACK_SIGNING_SECRET", value: "short", wantErr: "PLAYBACK_SIGNING_SECRET"},
+		{name: "non-positive playback ttl", key: "PLAYBACK_URL_TTL", value: "0s", wantErr: "PLAYBACK_URL_TTL"},
 	}
 
 	for _, tt := range tests {
@@ -225,6 +241,8 @@ func clearEnv(t *testing.T) {
 		"DB_MAX_IDLE_CONNS",
 		"DB_CONN_MAX_LIFETIME",
 		"DB_CONN_MAX_IDLE_TIME",
+		"PLAYBACK_SIGNING_SECRET",
+		"PLAYBACK_URL_TTL",
 	} {
 		t.Setenv(key, "")
 	}

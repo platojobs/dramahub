@@ -62,6 +62,8 @@ curl -i http://127.0.0.1:8080/healthz
 curl -i http://127.0.0.1:8080/readyz
 curl -i http://127.0.0.1:8080/api/v1/series
 curl -i http://127.0.0.1:8080/api/v1/series/1
+curl -i http://127.0.0.1:8080/api/v1/categories
+curl -i http://127.0.0.1:8080/api/v1/episodes/1/play
 ```
 
 `/healthz` 仅表示进程存活；`/readyz` 会 Ping 数据库，连接失败返回 503。
@@ -82,6 +84,9 @@ curl -i http://127.0.0.1:8080/api/v1/series/1
 | --- | --- | --- |
 | `0` | 200 | 成功 |
 | `40001` | 400 | 请求参数非法 |
+| `40301` | 403 | 分集已锁定，无法获取播放地址 |
+| `40302` | 403 | 播放地址已过期 |
+| `40303` | 403 | 播放签名无效 |
 | `40401` | 404 | 资源不存在 |
 | `41301` | 413 | 请求体超过上限 |
 | `50001` | 500 | 服务内部错误 |
@@ -184,6 +189,36 @@ curl -i http://127.0.0.1:8080/api/v1/series/1
 }
 ```
 
+### GET /api/v1/episodes/:id/play
+
+为未锁定分集签发带过期时间的播放地址。签名使用 HMAC-SHA256，消息为 `<episode_id>:<expires>`，
+密钥取自 `PLAYBACK_SIGNING_SECRET`，有效期由 `PLAYBACK_URL_TTL` 控制。
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "episode_id": 1,
+    "play_url": "https://cdn.example.com/videos/last-tide/1.m3u8",
+    "expires": 1764576000,
+    "expires_at": "2026-12-01T10:00:00Z",
+    "signature": "5f0c3e9d2b7a4c1e8f6d0a9b3c2e1f4d5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d"
+  }
+}
+```
+
+锁定集（`is_locked` 为真）不返回播放地址，返回 403 与错误码 `40301`。
+
+### GET /api/v1/episodes/:id/play/verify
+
+校验签名与有效期，参数为 `expires` 与 `sig`（签发接口返回值）：
+
+- 签名被篡改或参数被修改：403 / `40303`
+- 已过期：403 / `40302`
+- 分集已锁定：403 / `40301`
+- 校验通过：200，返回 `{ "episode_id": 1, "play_url": "..." }`
+
 ## 数据库迁移
 
 迁移文件位于 `migrations/`，按文件名升序执行，已执行的版本记录在 `schema_migrations` 表，重复运行会自动跳过。
@@ -214,6 +249,8 @@ go run ./cmd/migrate -dir migrations
 | `HTTP_IDLE_TIMEOUT` | `60s` | 空闲连接超时 |
 | `HTTP_SHUTDOWN_TIMEOUT` | `15s` | 优雅关停的最长等待时间 |
 | `HTTP_MAX_BODY_BYTES` | `1048576` | 请求体大小上限（字节），默认 1 MiB |
+| `PLAYBACK_SIGNING_SECRET` | `dramahub-dev-secret` | 播放地址签名密钥，长度不少于 16 个字符，生产环境必须覆盖 |
+| `PLAYBACK_URL_TTL` | `10m` | 播放地址有效期 |
 | `HTTP_CORS_ALLOWED_ORIGINS` | 空 | 允许的跨域来源，逗号分隔；`*` 表示允许任意来源 |
 | `LOG_LEVEL` | `info` | 日志级别：`debug` / `info` / `warn` / `error` |
 | `LOG_FORMAT` | `json` | 日志格式：`json` / `text` |

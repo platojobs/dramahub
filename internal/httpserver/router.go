@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/platojobs/dramahub/internal/middleware"
+	"github.com/platojobs/dramahub/internal/playback"
 	"github.com/platojobs/dramahub/internal/repository"
 	"github.com/platojobs/dramahub/internal/series"
 )
@@ -25,6 +26,7 @@ type Dependencies struct {
 	CORSOrigins      []string
 	ReadinessChecks  []ReadinessCheck
 	SeriesRepository *repository.SeriesRepository
+	PlaybackSigner   *playback.Signer
 	MaxBodyBytes     int64
 }
 
@@ -49,6 +51,10 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	api.GET("/series", seriesHandler.List)
 	api.GET("/series/:id", seriesHandler.Get)
 	api.GET("/categories", seriesHandler.Categories)
+
+	playbackHandler := playback.NewHandler(deps.SeriesRepository, deps.PlaybackSigner, deps.Logger)
+	api.GET("/episodes/:id/play", playbackHandler.Issue)
+	api.GET("/episodes/:id/play/verify", playbackHandler.Verify)
 
 	return router
 }

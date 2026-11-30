@@ -175,6 +175,19 @@ func (r *SeriesRepository) GetByID(ctx context.Context, id uint64) (SeriesDetail
 	return SeriesDetail{Series: series, Episodes: episodes}, nil
 }
 
+// GetEpisodeByID 查询单个分集；不存在时返回 ErrNotFound。
+func (r *SeriesRepository) GetEpisodeByID(ctx context.Context, id uint64) (Episode, error) {
+	row := r.db.QueryRowContext(ctx, "SELECT "+episodeColumns+" FROM episodes WHERE id = ?", id)
+	episode, err := scanEpisode(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Episode{}, ErrNotFound
+	}
+	if err != nil {
+		return Episode{}, fmt.Errorf("get episode %d: %w", id, err)
+	}
+	return episode, nil
+}
+
 func (r *SeriesRepository) listEpisodes(ctx context.Context, seriesID uint64) ([]Episode, error) {
 	query := "SELECT " + episodeColumns + " FROM episodes WHERE series_id = ? ORDER BY episode_number ASC"
 	rows, err := r.db.QueryContext(ctx, query, seriesID)
@@ -185,18 +198,8 @@ func (r *SeriesRepository) listEpisodes(ctx context.Context, seriesID uint64) ([
 
 	items := make([]Episode, 0, 8)
 	for rows.Next() {
-		var item Episode
-		if err := rows.Scan(
-			&item.ID,
-			&item.SeriesID,
-			&item.EpisodeNumber,
-			&item.Title,
-			&item.DurationSeconds,
-			&item.PlayURL,
-			&item.IsLocked,
-			&item.CreatedAt,
-			&item.UpdatedAt,
-		); err != nil {
+		item, err := scanEpisode(rows)
+		if err != nil {
 			return nil, fmt.Errorf("scan episode: %w", err)
 		}
 		items = append(items, item)
@@ -224,4 +227,20 @@ func scanSeries(scanner rowScanner) (Series, error) {
 		&s.UpdatedAt,
 	)
 	return s, err
+}
+
+func scanEpisode(scanner rowScanner) (Episode, error) {
+	var e Episode
+	err := scanner.Scan(
+		&e.ID,
+		&e.SeriesID,
+		&e.EpisodeNumber,
+		&e.Title,
+		&e.DurationSeconds,
+		&e.PlayURL,
+		&e.IsLocked,
+		&e.CreatedAt,
+		&e.UpdatedAt,
+	)
+	return e, err
 }
