@@ -1,0 +1,325 @@
+openapi: 3.0.3
+info:
+  title: DramaHub API
+  version: 1.0.0
+  description: |
+    DramaSwift 配套的内容目录只读接口。
+    业务接口统一返回 `{ "code": 0, "message": "ok", "data": ... }`；
+    `code` 为 0 表示成功，非 0 时为业务错误码（40001 参数非法、40401 不存在、50001 内部错误）。
+servers:
+  - url: http://127.0.0.1:8080
+
+paths:
+  /healthz:
+    get:
+      summary: 进程存活检查
+      description: 仅表示进程存活，不依赖任何外部资源。
+      operationId: getHealthz
+      responses:
+        "200":
+          description: 进程存活
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /readyz:
+    get:
+      summary: 就绪检查
+      description: 执行数据库等就绪检查，任一失败返回 503。
+      operationId: getReadyz
+      responses:
+        "200":
+          description: 全部就绪
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+        "503":
+          description: 存在未就绪的依赖
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /api/v1/series:
+    get:
+      summary: 分页查询剧集
+      description: |
+        按 id 倒序返回剧集，可按分类精确过滤、按关键词搜索标题或简介。
+        关键词为包含匹配，不区分大小写（utf8mb4_0900_ai_ci）。
+      operationId: listSeries
+      parameters:
+        - name: page
+          in: query
+          description: 页码，从 1 开始
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          description: 每页条数
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: category
+          in: query
+          description: 按分类精确过滤
+          required: false
+          schema:
+            type: string
+        - name: q
+          in: query
+          description: 关键词，匹配标题或简介，最长 100 个字符
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+      responses:
+        "200":
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SeriesListEnvelope"
+        "400":
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /api/v1/series/{id}:
+    get:
+      summary: 查询剧集详情
+      description: 返回剧集及其全部分集，分集按集号升序。
+      operationId: getSeries
+      parameters:
+        - name: id
+          in: path
+          description: 剧集 ID
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SeriesDetailEnvelope"
+        "400":
+          description: id 非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: 剧集不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /api/v1/categories:
+    get:
+      summary: 查询分类及剧集数量
+      description: 仅统计分类非空的数据，按数量倒序、分类名升序。
+      operationId: listCategories
+      responses:
+        "200":
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CategoryListEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+components:
+  schemas:
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+
+    Series:
+      type: object
+      required: [id, title, cover_url, description, status, category, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        cover_url:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          example: published
+        category:
+          type: string
+          example: drama
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    Episode:
+      type: object
+      required: [id, episode_number, title, duration_seconds, play_url, is_locked, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        episode_number:
+          type: integer
+        title:
+          type: string
+        duration_seconds:
+          type: integer
+        play_url:
+          type: string
+        is_locked:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    SeriesDetail:
+      allOf:
+        - $ref: "#/components/schemas/Series"
+        - type: object
+          required: [episodes]
+          properties:
+            episodes:
+              type: array
+              items:
+                $ref: "#/components/schemas/Episode"
+
+    CategoryCount:
+      type: object
+      required: [category, series_count]
+      properties:
+        category:
+          type: string
+        series_count:
+          type: integer
+          format: int64
+
+    SeriesListData:
+      type: object
+      required: [items, page, page_size, total, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Series"
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total:
+          type: integer
+          format: int64
+        has_more:
+          type: boolean
+
+    CategoryListData:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CategoryCount"
+
+    SeriesListEnvelope:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: "#/components/schemas/SeriesListData"
+
+    SeriesDetailEnvelope:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: "#/components/schemas/SeriesDetail"
+
+    CategoryListEnvelope:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: "#/components/schemas/CategoryListData"
+
+    ErrorEnvelope:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 40001
+        message:
+          type: string
+          example: page 必须为正整数
+        data:
+          nullable: true
+          example: null
