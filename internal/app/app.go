@@ -17,9 +17,6 @@ import (
 )
 
 const (
-	readTimeout   = 15 * time.Second
-	writeTimeout  = 30 * time.Second
-	idleTimeout   = 60 * time.Second
 	dbPingTimeout = 2 * time.Second
 )
 
@@ -52,6 +49,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		CORSOrigins:      cfg.HTTP.CORSAllowedOrigins,
 		ReadinessChecks:  checks,
 		SeriesRepository: repository.NewSeriesRepository(db),
+		MaxBodyBytes:     cfg.HTTP.MaxBodyBytes,
 	})
 
 	return &App{
@@ -59,9 +57,9 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 			Addr:              cfg.HTTP.Addr,
 			Handler:           router,
 			ReadHeaderTimeout: cfg.HTTP.ReadHeaderTimeout,
-			ReadTimeout:       readTimeout,
-			WriteTimeout:      writeTimeout,
-			IdleTimeout:       idleTimeout,
+			ReadTimeout:       cfg.HTTP.ReadTimeout,
+			WriteTimeout:      cfg.HTTP.WriteTimeout,
+			IdleTimeout:       cfg.HTTP.IdleTimeout,
 		},
 		db:              db,
 		logger:          logger,

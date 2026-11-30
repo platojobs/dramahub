@@ -26,6 +26,18 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.HTTP.ReadHeaderTimeout != config.DefaultHTTPReadHeaderTimeout {
 		t.Errorf("HTTP.ReadHeaderTimeout = %v, want %v", cfg.HTTP.ReadHeaderTimeout, config.DefaultHTTPReadHeaderTimeout)
 	}
+	if cfg.HTTP.ReadTimeout != config.DefaultHTTPReadTimeout {
+		t.Errorf("HTTP.ReadTimeout = %v, want %v", cfg.HTTP.ReadTimeout, config.DefaultHTTPReadTimeout)
+	}
+	if cfg.HTTP.WriteTimeout != config.DefaultHTTPWriteTimeout {
+		t.Errorf("HTTP.WriteTimeout = %v, want %v", cfg.HTTP.WriteTimeout, config.DefaultHTTPWriteTimeout)
+	}
+	if cfg.HTTP.IdleTimeout != config.DefaultHTTPIdleTimeout {
+		t.Errorf("HTTP.IdleTimeout = %v, want %v", cfg.HTTP.IdleTimeout, config.DefaultHTTPIdleTimeout)
+	}
+	if cfg.HTTP.MaxBodyBytes != config.DefaultHTTPMaxBodyBytes {
+		t.Errorf("HTTP.MaxBodyBytes = %d, want %d", cfg.HTTP.MaxBodyBytes, config.DefaultHTTPMaxBodyBytes)
+	}
 	if cfg.HTTP.ShutdownTimeout != config.DefaultHTTPShutdownTimeout {
 		t.Errorf("HTTP.ShutdownTimeout = %v, want %v", cfg.HTTP.ShutdownTimeout, config.DefaultHTTPShutdownTimeout)
 	}
@@ -69,7 +81,11 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("APP_ENV", "production")
 	t.Setenv("HTTP_ADDR", "127.0.0.1:9000")
 	t.Setenv("HTTP_READ_HEADER_TIMEOUT", "2s")
+	t.Setenv("HTTP_READ_TIMEOUT", "10s")
+	t.Setenv("HTTP_WRITE_TIMEOUT", "20s")
+	t.Setenv("HTTP_IDLE_TIMEOUT", "40s")
 	t.Setenv("HTTP_SHUTDOWN_TIMEOUT", "30s")
+	t.Setenv("HTTP_MAX_BODY_BYTES", "2048")
 	t.Setenv("HTTP_CORS_ALLOWED_ORIGINS", "https://web.example.com, https://admin.example.com,")
 	t.Setenv("LOG_LEVEL", "debug")
 	t.Setenv("LOG_FORMAT", "text")
@@ -96,6 +112,18 @@ func TestLoadOverrides(t *testing.T) {
 	}
 	if cfg.HTTP.ReadHeaderTimeout != 2*time.Second {
 		t.Errorf("HTTP.ReadHeaderTimeout = %v, want 2s", cfg.HTTP.ReadHeaderTimeout)
+	}
+	if cfg.HTTP.ReadTimeout != 10*time.Second {
+		t.Errorf("HTTP.ReadTimeout = %v, want 10s", cfg.HTTP.ReadTimeout)
+	}
+	if cfg.HTTP.WriteTimeout != 20*time.Second {
+		t.Errorf("HTTP.WriteTimeout = %v, want 20s", cfg.HTTP.WriteTimeout)
+	}
+	if cfg.HTTP.IdleTimeout != 40*time.Second {
+		t.Errorf("HTTP.IdleTimeout = %v, want 40s", cfg.HTTP.IdleTimeout)
+	}
+	if cfg.HTTP.MaxBodyBytes != 2048 {
+		t.Errorf("HTTP.MaxBodyBytes = %d, want 2048", cfg.HTTP.MaxBodyBytes)
 	}
 	if cfg.HTTP.ShutdownTimeout != 30*time.Second {
 		t.Errorf("HTTP.ShutdownTimeout = %v, want 30s", cfg.HTTP.ShutdownTimeout)
@@ -143,6 +171,11 @@ func TestLoadInvalidValues(t *testing.T) {
 	}{
 		{name: "invalid duration syntax", key: "HTTP_READ_HEADER_TIMEOUT", value: "soon", wantErr: "HTTP_READ_HEADER_TIMEOUT"},
 		{name: "non-positive duration", key: "HTTP_SHUTDOWN_TIMEOUT", value: "-1s", wantErr: "HTTP_SHUTDOWN_TIMEOUT"},
+		{name: "invalid read timeout", key: "HTTP_READ_TIMEOUT", value: "0s", wantErr: "HTTP_READ_TIMEOUT"},
+		{name: "invalid write timeout", key: "HTTP_WRITE_TIMEOUT", value: "later", wantErr: "HTTP_WRITE_TIMEOUT"},
+		{name: "invalid idle timeout", key: "HTTP_IDLE_TIMEOUT", value: "-5s", wantErr: "HTTP_IDLE_TIMEOUT"},
+		{name: "non-positive max body bytes", key: "HTTP_MAX_BODY_BYTES", value: "0", wantErr: "HTTP_MAX_BODY_BYTES"},
+		{name: "invalid max body bytes", key: "HTTP_MAX_BODY_BYTES", value: "1mb", wantErr: "HTTP_MAX_BODY_BYTES"},
 		{name: "invalid log level", key: "LOG_LEVEL", value: "verbose", wantErr: "LOG_LEVEL"},
 		{name: "invalid log format", key: "LOG_FORMAT", value: "xml", wantErr: "LOG_FORMAT"},
 		{name: "invalid db port", key: "DB_PORT", value: "70000", wantErr: "DB_PORT"},
@@ -175,7 +208,11 @@ func clearEnv(t *testing.T) {
 		"APP_ENV",
 		"HTTP_ADDR",
 		"HTTP_READ_HEADER_TIMEOUT",
+		"HTTP_READ_TIMEOUT",
+		"HTTP_WRITE_TIMEOUT",
+		"HTTP_IDLE_TIMEOUT",
 		"HTTP_SHUTDOWN_TIMEOUT",
+		"HTTP_MAX_BODY_BYTES",
 		"HTTP_CORS_ALLOWED_ORIGINS",
 		"LOG_LEVEL",
 		"LOG_FORMAT",

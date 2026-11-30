@@ -54,6 +54,7 @@ func CORS(allowedOrigins []string) gin.HandlerFunc {
 		}
 		header.Set("Access-Control-Allow-Methods", corsAllowMethods)
 		header.Set("Access-Control-Allow-Headers", corsAllowHeaders)
+		header.Set("Access-Control-Expose-Headers", "X-Request-ID")
 
 		if c.Request.Method == http.MethodOptions {
 			header.Set("Access-Control-Max-Age", "600")

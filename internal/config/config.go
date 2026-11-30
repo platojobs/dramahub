@@ -14,7 +14,11 @@ const (
 	DefaultEnv                   = "development"
 	DefaultHTTPAddr              = ":8080"
 	DefaultHTTPReadHeaderTimeout = 5 * time.Second
+	DefaultHTTPReadTimeout       = 15 * time.Second
+	DefaultHTTPWriteTimeout      = 30 * time.Second
+	DefaultHTTPIdleTimeout       = 60 * time.Second
 	DefaultHTTPShutdownTimeout   = 15 * time.Second
+	DefaultHTTPMaxBodyBytes      = 1 << 20 // 1 MiB
 	DefaultLogLevel              = slog.LevelInfo
 	DefaultLogFormat             = "json"
 
@@ -41,7 +45,11 @@ type Config struct {
 type HTTPConfig struct {
 	Addr               string
 	ReadHeaderTimeout  time.Duration
+	ReadTimeout        time.Duration
+	WriteTimeout       time.Duration
+	IdleTimeout        time.Duration
 	ShutdownTimeout    time.Duration
+	MaxBodyBytes       int64
 	CORSAllowedOrigins []string
 }
 
@@ -72,7 +80,11 @@ func Load() (Config, error) {
 		HTTP: HTTPConfig{
 			Addr:               envString("HTTP_ADDR", DefaultHTTPAddr),
 			ReadHeaderTimeout:  DefaultHTTPReadHeaderTimeout,
+			ReadTimeout:        DefaultHTTPReadTimeout,
+			WriteTimeout:       DefaultHTTPWriteTimeout,
+			IdleTimeout:        DefaultHTTPIdleTimeout,
 			ShutdownTimeout:    DefaultHTTPShutdownTimeout,
+			MaxBodyBytes:       DefaultHTTPMaxBodyBytes,
 			CORSAllowedOrigins: envStringList("HTTP_CORS_ALLOWED_ORIGINS"),
 		},
 		Log: LogConfig{
@@ -96,9 +108,23 @@ func Load() (Config, error) {
 	if cfg.HTTP.ReadHeaderTimeout, err = envDuration("HTTP_READ_HEADER_TIMEOUT", DefaultHTTPReadHeaderTimeout); err != nil {
 		return Config{}, err
 	}
+	if cfg.HTTP.ReadTimeout, err = envDuration("HTTP_READ_TIMEOUT", DefaultHTTPReadTimeout); err != nil {
+		return Config{}, err
+	}
+	if cfg.HTTP.WriteTimeout, err = envDuration("HTTP_WRITE_TIMEOUT", DefaultHTTPWriteTimeout); err != nil {
+		return Config{}, err
+	}
+	if cfg.HTTP.IdleTimeout, err = envDuration("HTTP_IDLE_TIMEOUT", DefaultHTTPIdleTimeout); err != nil {
+		return Config{}, err
+	}
 	if cfg.HTTP.ShutdownTimeout, err = envDuration("HTTP_SHUTDOWN_TIMEOUT", DefaultHTTPShutdownTimeout); err != nil {
 		return Config{}, err
 	}
+	maxBodyBytes, err := envInt("HTTP_MAX_BODY_BYTES", DefaultHTTPMaxBodyBytes)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.HTTP.MaxBodyBytes = int64(maxBodyBytes)
 	if cfg.DB.Port, err = envInt("DB_PORT", DefaultDBPort); err != nil {
 		return Config{}, err
 	}
@@ -133,6 +159,9 @@ func (c Config) validate() error {
 	case "json", "text":
 	default:
 		return fmt.Errorf("配置项 LOG_FORMAT 非法: %q（可选值 json/text）", c.Log.Format)
+	}
+	if c.HTTP.MaxBodyBytes < 1 {
+		return fmt.Errorf("配置项 HTTP_MAX_BODY_BYTES 非法: %d（需大于 0）", c.HTTP.MaxBodyBytes)
 	}
 
 	if strings.TrimSpace(c.DB.Host) == "" {

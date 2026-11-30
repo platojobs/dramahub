@@ -6,6 +6,8 @@ import (
 	"runtime/debug"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/platojobs/dramahub/internal/httpx"
 )
 
 // Recovery 捕获处理链中的 panic，记录堆栈并返回 500。
@@ -18,6 +20,7 @@ func Recovery(logger *slog.Logger) gin.HandlerFunc {
 			}
 
 			logger.Error("panic recovered",
+				slog.String("request_id", c.GetString(httpx.RequestIDKey)),
 				slog.Any("panic", rec),
 				slog.String("method", c.Request.Method),
 				slog.String("path", c.Request.URL.Path),
@@ -29,7 +32,8 @@ func Recovery(logger *slog.Logger) gin.HandlerFunc {
 				c.Abort()
 				return
 			}
-			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+			c.Abort()
+			httpx.Fail(c, http.StatusInternalServerError, httpx.CodeInternal, "internal server error")
 		}()
 
 		c.Next()

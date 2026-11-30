@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/platojobs/dramahub/internal/httpx"
 )
 
-// RequestLogger 记录每个请求的方法、路径、状态码与耗时。
+// RequestLogger 记录每个请求的请求 ID、方法、路径、状态码与耗时。
 func RequestLogger(logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		start := time.Now()
@@ -18,6 +20,7 @@ func RequestLogger(logger *slog.Logger) gin.HandlerFunc {
 		c.Next()
 
 		attrs := []any{
+			slog.String("request_id", c.GetString(httpx.RequestIDKey)),
 			slog.String("method", c.Request.Method),
 			slog.String("path", path),
 			slog.Int("status", c.Writer.Status()),

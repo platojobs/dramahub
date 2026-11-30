@@ -323,3 +323,7 @@ components:
         data:
           nullable: true
           example: null
+        request_id:
+          type: string
+          description: 请求 ID，与响应头 X-Request-ID 一致，便于日志追踪
+          example: 3f2b1c4d5e6f7a8b9c0d1e2f3a4b5c6d

@@ -25,6 +25,7 @@ type Dependencies struct {
 	CORSOrigins      []string
 	ReadinessChecks  []ReadinessCheck
 	SeriesRepository *repository.SeriesRepository
+	MaxBodyBytes     int64
 }
 
 // NewRouter 组装中间件、健康检查路由，并预留业务路由挂载点。
@@ -33,9 +34,11 @@ func NewRouter(deps Dependencies) *gin.Engine {
 
 	router := gin.New()
 	router.Use(
+		middleware.RequestID(),
 		middleware.RequestLogger(deps.Logger),
 		middleware.Recovery(deps.Logger),
 		middleware.CORS(deps.CORSOrigins),
+		middleware.BodyLimit(deps.MaxBodyBytes),
 	)
 
 	router.GET("/healthz", healthHandler())

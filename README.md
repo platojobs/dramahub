@@ -75,11 +75,15 @@ curl -i http://127.0.0.1:8080/api/v1/series/1
 { "code": 0, "message": "ok", "data": {} }
 ```
 
+失败响应会额外返回 `request_id`，同时响应头带 `X-Request-ID`。
+请求可自带合法的 `X-Request-ID`（1-64 位字母、数字、`-`、`_`、`.`），服务端会原样透传，否则自动生成。
+
 | 错误码 | HTTP 状态 | 含义 |
 | --- | --- | --- |
 | `0` | 200 | 成功 |
 | `40001` | 400 | 请求参数非法 |
 | `40401` | 404 | 资源不存在 |
+| `41301` | 413 | 请求体超过上限 |
 | `50001` | 500 | 服务内部错误 |
 
 ### GET /api/v1/series
@@ -205,7 +209,11 @@ go run ./cmd/migrate -dir migrations
 | `APP_ENV` | `development` | 运行环境标识，写入日志字段 |
 | `HTTP_ADDR` | `:8080` | HTTP 监听地址 |
 | `HTTP_READ_HEADER_TIMEOUT` | `5s` | 读取请求头超时 |
+| `HTTP_READ_TIMEOUT` | `15s` | 读取请求超时 |
+| `HTTP_WRITE_TIMEOUT` | `30s` | 写响应超时 |
+| `HTTP_IDLE_TIMEOUT` | `60s` | 空闲连接超时 |
 | `HTTP_SHUTDOWN_TIMEOUT` | `15s` | 优雅关停的最长等待时间 |
+| `HTTP_MAX_BODY_BYTES` | `1048576` | 请求体大小上限（字节），默认 1 MiB |
 | `HTTP_CORS_ALLOWED_ORIGINS` | 空 | 允许的跨域来源，逗号分隔；`*` 表示允许任意来源 |
 | `LOG_LEVEL` | `info` | 日志级别：`debug` / `info` / `warn` / `error` |
 | `LOG_FORMAT` | `json` | 日志格式：`json` / `text` |

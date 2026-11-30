@@ -12,14 +12,19 @@ const (
 	CodeOK              = 0
 	CodeInvalidArgument = 40001
 	CodeNotFound        = 40401
+	CodePayloadTooLarge = 41301
 	CodeInternal        = 50001
 )
 
+// RequestIDKey 是请求 ID 在 gin.Context 中的键。
+const RequestIDKey = "request_id"
+
 // Envelope 是所有接口的统一响应结构。
 type Envelope struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-	Data    any    `json:"data"`
+	Code      int    `json:"code"`
+	Message   string `json:"message"`
+	Data      any    `json:"data"`
+	RequestID string `json:"request_id,omitempty"`
 }
 
 // OK 返回 HTTP 200 与成功业务码。
@@ -27,7 +32,12 @@ func OK(c *gin.Context, data any) {
 	c.JSON(http.StatusOK, Envelope{Code: CodeOK, Message: "ok", Data: data})
 }
 
-// Fail 返回指定 HTTP 状态码与业务错误码。
+// Fail 返回指定 HTTP 状态码与业务错误码，并带上请求 ID 便于排查。
 func Fail(c *gin.Context, status, code int, message string) {
-	c.JSON(status, Envelope{Code: code, Message: message, Data: nil})
+	c.JSON(status, Envelope{
+		Code:      code,
+		Message:   message,
+		Data:      nil,
+		RequestID: c.GetString(RequestIDKey),
+	})
 }
