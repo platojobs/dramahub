@@ -6,6 +6,9 @@
 # 本地数据（docker compose 的 MySQL 数据目录）
 /.data/
 
+# 样例媒体文件（由 make media 生成）
+/media/
+
 # 本地环境变量
 .env
 .env.*

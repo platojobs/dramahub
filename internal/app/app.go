@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/platojobs/dramahub/internal/config"
@@ -45,12 +47,23 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		},
 	}}
 
+	mediaDir, err := filepath.Abs(cfg.HTTP.MediaDir)
+	if err != nil {
+		return nil, fmt.Errorf("resolve media dir: %w", err)
+	}
+	if err := os.MkdirAll(mediaDir, 0o755); err != nil {
+		return nil, fmt.Errorf("create media dir %s: %w", mediaDir, err)
+	}
+	logger.Info("static media directory", slog.String("dir", mediaDir), slog.String("url_prefix", "/media"))
+
 	router := httpserver.NewRouter(httpserver.Dependencies{
 		Logger:           logger,
 		CORSOrigins:      cfg.HTTP.CORSAllowedOrigins,
 		ReadinessChecks:  checks,
 		SeriesRepository: repository.NewSeriesRepository(db),
 		PlaybackSigner:   playback.NewSigner(cfg.Playback.SigningSecret, cfg.Playback.URLTTL),
+		PublicBaseURL:    cfg.Playback.PublicBaseURL,
+		MediaDir:         mediaDir,
 		MaxBodyBytes:     cfg.HTTP.MaxBodyBytes,
 	})
 

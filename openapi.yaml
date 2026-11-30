@@ -268,6 +268,93 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /api/v1/episodes/{id}/media:
+    get:
+      summary: 校验签名并返回媒体字节
+      description: |
+        播放地址实际指向的接口。校验 `expires` 与 `sig` 后流式返回媒体文件，
+        支持 Range；签名无效、过期或分集锁定均返回 403。
+      operationId: streamEpisodeMedia
+      parameters:
+        - name: id
+          in: path
+          description: 分集 ID
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: expires
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+        - name: sig
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 媒体文件内容
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: Range 部分内容
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "403":
+          description: 已锁定（40301）、已过期（40302）或签名无效（40303）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: 分集或媒体文件不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /media/{filepath}:
+    get:
+      summary: 获取样例媒体文件
+      description: |
+        提供 MEDIA_DIR（默认 ./media）下的静态媒体文件，支持 Range 断点续传。
+        媒体文件不纳入版本控制，可用 `make media` 生成样例。
+      operationId: getMediaFile
+      parameters:
+        - name: filepath
+          in: path
+          description: 媒体文件相对路径，如 last-tide/1.mp4
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: 媒体文件内容
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: Range 请求返回部分内容
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: 文件不存在
+
 components:
   schemas:
     HealthStatus:
@@ -428,7 +515,7 @@ components:
           format: int64
         play_url:
           type: string
-          description: 原始播放地址
+          description: 已签名的绝对播放地址（基于 PUBLIC_BASE_URL 拼装，可直接请求播放）
         expires:
           type: integer
           format: int64

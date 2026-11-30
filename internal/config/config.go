@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -34,6 +35,8 @@ const (
 
 	DefaultPlaybackSigningSecret = "dramahub-dev-secret"
 	DefaultPlaybackURLTTL        = 10 * time.Minute
+	DefaultPublicBaseURL         = "http://127.0.0.1:8080"
+	DefaultMediaDir              = "./media"
 )
 
 // Config 汇总服务运行所需的全部配置。
@@ -49,6 +52,7 @@ type Config struct {
 type PlaybackConfig struct {
 	SigningSecret string
 	URLTTL        time.Duration
+	PublicBaseURL string
 }
 
 // HTTPConfig 描述 HTTP 服务层的配置。
@@ -60,6 +64,7 @@ type HTTPConfig struct {
 	IdleTimeout        time.Duration
 	ShutdownTimeout    time.Duration
 	MaxBodyBytes       int64
+	MediaDir           string
 	CORSAllowedOrigins []string
 }
 
@@ -95,6 +100,7 @@ func Load() (Config, error) {
 			IdleTimeout:        DefaultHTTPIdleTimeout,
 			ShutdownTimeout:    DefaultHTTPShutdownTimeout,
 			MaxBodyBytes:       DefaultHTTPMaxBodyBytes,
+			MediaDir:           envString("MEDIA_DIR", DefaultMediaDir),
 			CORSAllowedOrigins: envStringList("HTTP_CORS_ALLOWED_ORIGINS"),
 		},
 		Log: LogConfig{
@@ -115,6 +121,7 @@ func Load() (Config, error) {
 		Playback: PlaybackConfig{
 			SigningSecret: envString("PLAYBACK_SIGNING_SECRET", DefaultPlaybackSigningSecret),
 			URLTTL:        DefaultPlaybackURLTTL,
+			PublicBaseURL: strings.TrimRight(envString("PUBLIC_BASE_URL", DefaultPublicBaseURL), "/"),
 		},
 	}
 
@@ -182,6 +189,13 @@ func (c Config) validate() error {
 	}
 	if len(c.Playback.SigningSecret) < 16 {
 		return fmt.Errorf("配置项 PLAYBACK_SIGNING_SECRET 非法: 长度需不少于 16 个字符")
+	}
+	if strings.TrimSpace(c.HTTP.MediaDir) == "" {
+		return fmt.Errorf("配置项 MEDIA_DIR 不能为空")
+	}
+	base, err := url.Parse(c.Playback.PublicBaseURL)
+	if err != nil || (base.Scheme != "http" && base.Scheme != "https") || base.Host == "" {
+		return fmt.Errorf("配置项 PUBLIC_BASE_URL 非法: %q（需为 http/https 绝对地址，如 http://127.0.0.1:8080）", c.Playback.PublicBaseURL)
 	}
 
 	if strings.TrimSpace(c.DB.Host) == "" {

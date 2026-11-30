@@ -27,6 +27,8 @@ type Dependencies struct {
 	ReadinessChecks  []ReadinessCheck
 	SeriesRepository *repository.SeriesRepository
 	PlaybackSigner   *playback.Signer
+	PublicBaseURL    string
+	MediaDir         string
 	MaxBodyBytes     int64
 }
 
@@ -46,15 +48,27 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	router.GET("/healthz", healthHandler())
 	router.GET("/readyz", readyHandler(deps.ReadinessChecks))
 
+	mediaDir := deps.MediaDir
+	if mediaDir == "" {
+		mediaDir = "media"
+	}
+	router.Static("/media", mediaDir)
+
+	baseURL := deps.PublicBaseURL
+	if baseURL == "" {
+		baseURL = "http://127.0.0.1:8080"
+	}
+
 	api := router.Group("/api/v1")
 	seriesHandler := series.NewHandler(deps.SeriesRepository, deps.Logger)
 	api.GET("/series", seriesHandler.List)
 	api.GET("/series/:id", seriesHandler.Get)
 	api.GET("/categories", seriesHandler.Categories)
 
-	playbackHandler := playback.NewHandler(deps.SeriesRepository, deps.PlaybackSigner, deps.Logger)
+	playbackHandler := playback.NewHandler(deps.SeriesRepository, deps.PlaybackSigner, baseURL, mediaDir, deps.Logger)
 	api.GET("/episodes/:id/play", playbackHandler.Issue)
 	api.GET("/episodes/:id/play/verify", playbackHandler.Verify)
+	api.GET("/episodes/:id/media", playbackHandler.Media)
 
 	return router
 }

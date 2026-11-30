@@ -45,10 +45,13 @@ DramaSwift 的配套 Go 后端。
 # 1. 启动 MySQL（宿主机端口 3307，避免与本机其他 MySQL 冲突）
 docker compose up -d
 
-# 2. 执行迁移
+# 2. 执行迁移（含样例数据）
 make migrate
 
-# 3. 启动服务（默认监听 :8080）
+# 3. 生成样例媒体（需要 ffmpeg，仅首次）
+make media
+
+# 4. 启动服务（默认监听 :8080）
 make run
 ```
 
@@ -193,6 +196,7 @@ curl -i http://127.0.0.1:8080/api/v1/episodes/1/play
 
 为未锁定分集签发带过期时间的播放地址。签名使用 HMAC-SHA256，消息为 `<episode_id>:<expires>`，
 密钥取自 `PLAYBACK_SIGNING_SECRET`，有效期由 `PLAYBACK_URL_TTL` 控制。
+返回的 `play_url` 指向本服务的媒体代理接口 `/api/v1/episodes/:id/media`，拉流时会再次校验签名与有效期，并支持 Range。
 
 ```json
 {
@@ -200,7 +204,7 @@ curl -i http://127.0.0.1:8080/api/v1/episodes/1/play
   "message": "ok",
   "data": {
     "episode_id": 1,
-    "play_url": "https://cdn.example.com/videos/last-tide/1.m3u8",
+    "play_url": "http://127.0.0.1:8080/api/v1/episodes/1/media?expires=1764576000&sig=5f0c3e9d...",
     "expires": 1764576000,
     "expires_at": "2026-12-01T10:00:00Z",
     "signature": "5f0c3e9d2b7a4c1e8f6d0a9b3c2e1f4d5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d"
@@ -218,6 +222,19 @@ curl -i http://127.0.0.1:8080/api/v1/episodes/1/play
 - 已过期：403 / `40302`
 - 分集已锁定：403 / `40301`
 - 校验通过：200，返回 `{ "episode_id": 1, "play_url": "..." }`
+
+### GET /media/*
+
+提供 `MEDIA_DIR` 下的样例媒体文件，支持 `Range` 断点续传，可直接被播放器拉流。
+媒体文件不纳入版本控制，本地可执行：
+
+```bash
+make media   # 用 ffmpeg 生成 10 秒测试视频到 ./media/last-tide/
+```
+
+服务启动时会创建该目录并打印绝对路径；seed 中的 `play_url` 指向 `/media/last-tide/1.mp4` 等路径。
+注意：签名播放地址实际走 `/api/v1/episodes/:id/media`（会校验签名后流式返回文件），
+`/media/*` 仅用于直接访问样例文件。
 
 ## 数据库迁移
 
@@ -251,6 +268,8 @@ go run ./cmd/migrate -dir migrations
 | `HTTP_MAX_BODY_BYTES` | `1048576` | 请求体大小上限（字节），默认 1 MiB |
 | `PLAYBACK_SIGNING_SECRET` | `dramahub-dev-secret` | 播放地址签名密钥，长度不少于 16 个字符，生产环境必须覆盖 |
 | `PLAYBACK_URL_TTL` | `10m` | 播放地址有效期 |
+| `PUBLIC_BASE_URL` | `http://127.0.0.1:8080` | 对外访问地址，签名播放地址以它为前缀 |
+| `MEDIA_DIR` | `./media` | 样例媒体静态目录，服务启动时自动创建并打印绝对路径 |
 | `HTTP_CORS_ALLOWED_ORIGINS` | 空 | 允许的跨域来源，逗号分隔；`*` 表示允许任意来源 |
 | `LOG_LEVEL` | `info` | 日志级别：`debug` / `info` / `warn` / `error` |
 | `LOG_FORMAT` | `json` | 日志格式：`json` / `text` |

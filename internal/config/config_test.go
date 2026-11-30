@@ -38,6 +38,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.HTTP.MaxBodyBytes != config.DefaultHTTPMaxBodyBytes {
 		t.Errorf("HTTP.MaxBodyBytes = %d, want %d", cfg.HTTP.MaxBodyBytes, config.DefaultHTTPMaxBodyBytes)
 	}
+	if cfg.HTTP.MediaDir != config.DefaultMediaDir {
+		t.Errorf("HTTP.MediaDir = %q, want %q", cfg.HTTP.MediaDir, config.DefaultMediaDir)
+	}
 	if cfg.HTTP.ShutdownTimeout != config.DefaultHTTPShutdownTimeout {
 		t.Errorf("HTTP.ShutdownTimeout = %v, want %v", cfg.HTTP.ShutdownTimeout, config.DefaultHTTPShutdownTimeout)
 	}
@@ -80,6 +83,9 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Playback.URLTTL != config.DefaultPlaybackURLTTL {
 		t.Errorf("Playback.URLTTL = %v, want %v", cfg.Playback.URLTTL, config.DefaultPlaybackURLTTL)
 	}
+	if cfg.Playback.PublicBaseURL != config.DefaultPublicBaseURL {
+		t.Errorf("Playback.PublicBaseURL = %q, want %q", cfg.Playback.PublicBaseURL, config.DefaultPublicBaseURL)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -106,6 +112,8 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("DB_CONN_MAX_IDLE_TIME", "2m")
 	t.Setenv("PLAYBACK_SIGNING_SECRET", "another-secret-123456")
 	t.Setenv("PLAYBACK_URL_TTL", "2m")
+	t.Setenv("PUBLIC_BASE_URL", "https://cdn.dramahub.example/")
+	t.Setenv("MEDIA_DIR", "./tmp-media")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -174,6 +182,12 @@ func TestLoadOverrides(t *testing.T) {
 	if cfg.Playback.URLTTL != 2*time.Minute {
 		t.Errorf("Playback.URLTTL = %v, want 2m", cfg.Playback.URLTTL)
 	}
+	if cfg.Playback.PublicBaseURL != "https://cdn.dramahub.example" {
+		t.Errorf("Playback.PublicBaseURL = %q, want https://cdn.dramahub.example", cfg.Playback.PublicBaseURL)
+	}
+	if cfg.HTTP.MediaDir != "./tmp-media" {
+		t.Errorf("HTTP.MediaDir = %q, want ./tmp-media", cfg.HTTP.MediaDir)
+	}
 }
 
 func TestLoadInvalidValues(t *testing.T) {
@@ -199,6 +213,8 @@ func TestLoadInvalidValues(t *testing.T) {
 		{name: "invalid db conn max lifetime", key: "DB_CONN_MAX_LIFETIME", value: "forever", wantErr: "DB_CONN_MAX_LIFETIME"},
 		{name: "too short playback secret", key: "PLAYBACK_SIGNING_SECRET", value: "short", wantErr: "PLAYBACK_SIGNING_SECRET"},
 		{name: "non-positive playback ttl", key: "PLAYBACK_URL_TTL", value: "0s", wantErr: "PLAYBACK_URL_TTL"},
+		{name: "invalid public base url", key: "PUBLIC_BASE_URL", value: "not-a-url", wantErr: "PUBLIC_BASE_URL"},
+		{name: "unsupported public base scheme", key: "PUBLIC_BASE_URL", value: "ftp://example.com", wantErr: "PUBLIC_BASE_URL"},
 	}
 
 	for _, tt := range tests {
@@ -243,6 +259,8 @@ func clearEnv(t *testing.T) {
 		"DB_CONN_MAX_IDLE_TIME",
 		"PLAYBACK_SIGNING_SECRET",
 		"PLAYBACK_URL_TTL",
+		"PUBLIC_BASE_URL",
+		"MEDIA_DIR",
 	} {
 		t.Setenv(key, "")
 	}

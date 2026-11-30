@@ -7,7 +7,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,14 +32,20 @@ func (s stubEpisodes) GetEpisodeByID(_ context.Context, id uint64) (repository.E
 	return ep, nil
 }
 
-func newPlaybackEngine(store playbackStore, signer *playback.Signer) *gin.Engine {
-	gin.SetMode(gin.TestMode)
+func newPlaybackEngine(t *testing.T, store playbackStore, signer *playback.Signer) *gin.Engine {
+	t.Helper()
+	return newPlaybackEngineWithDir(t, store, signer, t.TempDir())
+}
+
+func newPlaybackEngineWithDir(t *testing.T, store playbackStore, signer *playback.Signer, mediaDir string) *gin.Engine {
+	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	handler := playback.NewHandler(store, signer, logger)
+	handler := playback.NewHandler(store, signer, "http://127.0.0.1:8080", mediaDir, logger)
 
 	router := gin.New()
 	router.GET("/api/v1/episodes/:id/play", handler.Issue)
 	router.GET("/api/v1/episodes/:id/play/verify", handler.Verify)
+	router.GET("/api/v1/episodes/:id/media", handler.Media)
 	return router
 }
 
@@ -46,8 +55,8 @@ type playbackStore interface {
 
 func testStore() stubEpisodes {
 	return stubEpisodes{items: map[uint64]repository.Episode{
-		1: {ID: 1, PlayURL: "https://cdn.example.com/videos/1.m3u8", IsLocked: false},
-		2: {ID: 2, PlayURL: "https://cdn.example.com/videos/2.m3u8", IsLocked: true},
+		1: {ID: 1, PlayURL: "/media/videos/1.mp4", IsLocked: false},
+		2: {ID: 2, PlayURL: "/media/videos/2.mp4", IsLocked: true},
 	}}
 }
 
@@ -78,7 +87,7 @@ func doGet(t *testing.T, router http.Handler, path string) (int, envelope) {
 }
 
 func TestIssuePlayTicket(t *testing.T) {
-	router := newPlaybackEngine(testStore(), playback.NewSigner(testSecret, time.Minute))
+	router := newPlaybackEngine(t, testStore(), playback.NewSigner(testSecret, time.Minute))
 	status, env := doGet(t, router, "/api/v1/episodes/1/play")
 
 	if status != http.StatusOK || env.Code != 0 {
@@ -91,10 +100,14 @@ func TestIssuePlayTicket(t *testing.T) {
 	if tk.EpisodeID != 1 || tk.PlayURL == "" || tk.Signature == "" || tk.Expires == 0 {
 		t.Fatalf("ticket = %+v, 字段不完整", tk)
 	}
+	if !strings.HasPrefix(tk.PlayURL, "http://127.0.0.1:8080/api/v1/episodes/1/media?") ||
+		!strings.Contains(tk.PlayURL, "expires=") || !strings.Contains(tk.PlayURL, "sig=") {
+		t.Fatalf("play_url = %q, want 带签名参数的绝对地址", tk.PlayURL)
+	}
 }
 
 func TestIssueRejectsLockedEpisode(t *testing.T) {
-	router := newPlaybackEngine(testStore(), playback.NewSigner(testSecret, time.Minute))
+	router := newPlaybackEngine(t, testStore(), playback.NewSigner(testSecret, time.Minute))
 	status, env := doGet(t, router, "/api/v1/episodes/2/play")
 
 	if status != http.StatusForbidden || env.Code != 40301 {
@@ -106,7 +119,7 @@ func TestIssueRejectsLockedEpisode(t *testing.T) {
 }
 
 func TestIssueUnknownEpisode(t *testing.T) {
-	router := newPlaybackEngine(testStore(), playback.NewSigner(testSecret, time.Minute))
+	router := newPlaybackEngine(t, testStore(), playback.NewSigner(testSecret, time.Minute))
 	status, env := doGet(t, router, "/api/v1/episodes/99/play")
 
 	if status != http.StatusNotFound || env.Code != 40401 {
@@ -116,7 +129,7 @@ func TestIssueUnknownEpisode(t *testing.T) {
 
 func TestVerifyPlayTicket(t *testing.T) {
 	signer := playback.NewSigner(testSecret, time.Minute)
-	router := newPlaybackEngine(testStore(), signer)
+	router := newPlaybackEngine(t, testStore(), signer)
 	expires := signer.Expiry(time.Now())
 	sig := signer.Sign(1, expires)
 
@@ -125,11 +138,21 @@ func TestVerifyPlayTicket(t *testing.T) {
 	if status != http.StatusOK || env.Code != 0 {
 		t.Fatalf("status = %d, code = %d, want 200/0 (%s)", status, env.Code, env.Message)
 	}
+	var data struct {
+		PlayURL string `json:"play_url"`
+	}
+	if err := json.Unmarshal(env.Data, &data); err != nil {
+		t.Fatalf("decode data: %v", err)
+	}
+	want := "http://127.0.0.1:8080/api/v1/episodes/1/media?expires=" + strconv.FormatInt(expires, 10) + "&sig=" + sig
+	if data.PlayURL != want {
+		t.Errorf("play_url = %q, want %q", data.PlayURL, want)
+	}
 }
 
 func TestVerifyRejectsTamperedTicket(t *testing.T) {
 	signer := playback.NewSigner(testSecret, time.Minute)
-	router := newPlaybackEngine(testStore(), signer)
+	router := newPlaybackEngine(t, testStore(), signer)
 	expires := signer.Expiry(time.Now())
 	sig := signer.Sign(1, expires)
 
@@ -165,7 +188,7 @@ func TestVerifyRejectsTamperedTicket(t *testing.T) {
 }
 
 func TestVerifyRequiresParams(t *testing.T) {
-	router := newPlaybackEngine(testStore(), playback.NewSigner(testSecret, time.Minute))
+	router := newPlaybackEngine(t, testStore(), playback.NewSigner(testSecret, time.Minute))
 	status, env := doGet(t, router, "/api/v1/episodes/1/play/verify?expires=123")
 
 	if status != http.StatusBadRequest || env.Code != 40001 {
@@ -175,12 +198,78 @@ func TestVerifyRequiresParams(t *testing.T) {
 
 func TestVerifyRejectsLockedEpisode(t *testing.T) {
 	signer := playback.NewSigner(testSecret, time.Minute)
-	router := newPlaybackEngine(testStore(), signer)
+	router := newPlaybackEngine(t, testStore(), signer)
 	expires := signer.Expiry(time.Now())
 	path := "/api/v1/episodes/2/play/verify?expires=" + strconv.FormatInt(expires, 10) + "&sig=" + signer.Sign(2, expires)
 
 	status, env := doGet(t, router, path)
 	if status != http.StatusForbidden || env.Code != 40301 {
 		t.Fatalf("status = %d, code = %d, want 403/40301", status, env.Code)
+	}
+}
+
+func TestMediaServesSignedRange(t *testing.T) {
+	signer := playback.NewSigner(testSecret, time.Minute)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "videos"), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "videos", "1.mp4"), []byte(strings.Repeat("a", 2048)), 0o644); err != nil {
+		t.Fatalf("write media: %v", err)
+	}
+
+	router := newPlaybackEngineWithDir(t, testStore(), signer, dir)
+	expires := signer.Expiry(time.Now())
+	path := "/api/v1/episodes/1/media?expires=" + strconv.FormatInt(expires, 10) + "&sig=" + signer.Sign(1, expires)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("Range", "bytes=0-1023")
+	router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusPartialContent {
+		t.Fatalf("status = %d, want 206 (%s)", rec.Code, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "video/mp4" {
+		t.Errorf("Content-Type = %q, want video/mp4", ct)
+	}
+	if rec.Body.Len() != 1024 {
+		t.Errorf("body 长度 = %d, want 1024", rec.Body.Len())
+	}
+	if cr := rec.Header().Get("Content-Range"); !strings.HasPrefix(cr, "bytes 0-1023/") {
+		t.Errorf("Content-Range = %q, want bytes 0-1023/2048", cr)
+	}
+}
+
+func TestMediaRejectsTamperedAndExpired(t *testing.T) {
+	signer := playback.NewSigner(testSecret, time.Minute)
+	router := newPlaybackEngine(t, testStore(), signer)
+	expires := signer.Expiry(time.Now())
+	sig := signer.Sign(1, expires)
+	expired := time.Now().Add(-time.Minute).Unix()
+
+	tests := []struct {
+		name string
+		path string
+		code int
+	}{
+		{
+			name: "篡改签名",
+			path: "/api/v1/episodes/1/media?expires=" + strconv.FormatInt(expires, 10) + "&sig=" + flipLast(sig),
+			code: 40303,
+		},
+		{
+			name: "过期地址",
+			path: "/api/v1/episodes/1/media?expires=" + strconv.FormatInt(expired, 10) + "&sig=" + signer.Sign(1, expired),
+			code: 40302,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			status, env := doGet(t, router, tt.path)
+			if status != http.StatusForbidden || env.Code != tt.code {
+				t.Fatalf("status = %d, code = %d, want 403/%d", status, env.Code, tt.code)
+			}
+		})
 	}
 }

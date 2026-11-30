@@ -38,12 +38,12 @@ func TestOpenAPIPathsMatchRoutes(t *testing.T) {
 	}
 }
 
-// normalizeRoutePath 把 gin 的 :param 写法转换为 OpenAPI 的 {param} 写法。
+// normalizeRoutePath 把 gin 的 :param 与 *wildcard 写法转换为 OpenAPI 的 {param} 写法。
 func normalizeRoutePath(path string) string {
 	parts := strings.Split(path, "/")
 	for i, part := range parts {
-		if strings.HasPrefix(part, ":") {
-			parts[i] = "{" + strings.TrimPrefix(part, ":") + "}"
+		if strings.HasPrefix(part, ":") || strings.HasPrefix(part, "*") {
+			parts[i] = "{" + part[1:] + "}"
 		}
 	}
 	return strings.Join(parts, "/")
