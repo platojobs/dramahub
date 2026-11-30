@@ -2,13 +2,14 @@
 
 DramaSwift 的配套 Go 后端。
 
-当前处于第一里程碑：只提供可运行的架构骨架（配置、路由、中间件、日志、健康检查、优雅关停），
-业务接口与数据库选型尚未确定，因此没有任何业务路由或假数据。
+当前已提供内容目录：MySQL 存储的剧集与分集，以及只读查询接口。业务写接口尚未开放。
 
 ## 技术栈
 
 - Go 1.27（最新稳定版）
 - [Gin](https://github.com/gin-gonic/gin) HTTP 框架
+- [go-sql-driver/mysql](https://github.com/go-sql-driver/mysql) MySQL 驱动
+- 不引入 ORM，SQL 手写并集中在 `internal/repository`
 - 标准库 `log/slog` 结构化日志
 
 ## 目录结构
@@ -16,46 +17,155 @@ DramaSwift 的配套 Go 后端。
 ```
 .
 ├── cmd/
-│   └── server/              # 进程入口：加载配置、信号监听、启动应用
+│   ├── server/              # HTTP 进程入口
+│   └── migrate/             # 数据库迁移命令
 ├── internal/
-│   ├── app/                 # 依赖装配与 HTTP 服务生命周期（启动/优雅关停）
+│   ├── app/                 # 依赖装配、HTTP 生命周期、数据库就绪检查
 │   ├── config/              # 环境变量配置解析与校验
+│   ├── database/            # MySQL 连接池与 DSN 构造
 │   ├── httpserver/          # 路由注册、/healthz 与 /readyz
+│   ├── httpx/               # 统一响应结构与错误码
 │   ├── logging/             # slog 日志器构造
-│   └── middleware/          # 请求日志、panic 恢复、CORS
+│   ├── middleware/          # 请求日志、panic 恢复、CORS
+│   ├── repository/          # 手写 SQL 与数据访问
+│   └── series/              # 剧集目录 HTTP 接口
+├── migrations/              # 可重复执行的 SQL 迁移文件
+├── docker-compose.yml       # 本地 MySQL
 ├── Dockerfile               # 多阶段构建
 ├── Makefile
 ├── go.mod
 └── go.sum
 ```
 
-后续接入数据库或业务模块时的挂载位置：
-
-- `internal/app/app.go`：创建数据库连接池等基础设施，并把就绪检查注入路由。
-- `internal/httpserver/router.go`：在 `/api/v1` 下注册业务模块路由。
-
 ## 本地启动
 
-要求 Go 1.27+。
+要求 Go 1.27+、Docker（用于 MySQL）。
 
 ```bash
-# 直接运行（默认监听 :8080）
-make run
+# 1. 启动 MySQL（宿主机端口 3307，避免与本机其他 MySQL 冲突）
+docker compose up -d
 
-# 或先构建再运行
-make build
-./bin/dramahub
+# 2. 执行迁移
+make migrate
+
+# 3. 启动服务（默认监听 :8080）
+make run
 ```
+
+数据库默认连接 `127.0.0.1:3307`，账号/密码/库名均为 `dramahub`。
+MySQL 数据保存在 `./.data/mysql`（已加入 .gitignore）。
 
 验证：
 
 ```bash
 curl -i http://127.0.0.1:8080/healthz
 curl -i http://127.0.0.1:8080/readyz
+curl -i http://127.0.0.1:8080/api/v1/series
+curl -i http://127.0.0.1:8080/api/v1/series/1
 ```
 
-`/healthz` 仅表示进程存活；`/readyz` 会执行已注册的就绪检查（目前为空，接入数据库后会包含连通性检查）。
+`/healthz` 仅表示进程存活；`/readyz` 会 Ping 数据库，连接失败返回 503。
 进程收到 `SIGINT` / `SIGTERM` 后停止接收新请求，并在超时时间内等待在途请求结束。
+
+## 接口
+
+所有接口使用统一响应结构：
+
+```json
+{ "code": 0, "message": "ok", "data": {} }
+```
+
+| 错误码 | HTTP 状态 | 含义 |
+| --- | --- | --- |
+| `0` | 200 | 成功 |
+| `40001` | 400 | 请求参数非法 |
+| `40401` | 404 | 资源不存在 |
+| `50001` | 500 | 服务内部错误 |
+
+### GET /api/v1/series
+
+分页查询剧集，按 id 倒序。
+
+| 参数 | 必填 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `page` | 否 | `1` | 页码，从 1 开始 |
+| `page_size` | 否 | `20` | 每页条数，最大 100 |
+| `category` | 否 | 空 | 按分类精确过滤 |
+
+响应示例：
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "items": [
+      {
+        "id": 1,
+        "title": "The Last Tide",
+        "cover_url": "https://cdn.example.com/covers/last-tide.jpg",
+        "description": "一座海边小镇隐藏着几十年前的秘密。",
+        "status": "published",
+        "category": "drama",
+        "created_at": "2026-11-30T14:18:19.627Z",
+        "updated_at": "2026-11-30T14:18:19.627Z"
+      }
+    ],
+    "page": 1,
+    "page_size": 20,
+    "total": 1
+  }
+}
+```
+
+### GET /api/v1/series/:id
+
+查询剧集详情，含全部分集（按集号升序）。
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "id": 1,
+    "title": "The Last Tide",
+    "cover_url": "https://cdn.example.com/covers/last-tide.jpg",
+    "description": "一座海边小镇隐藏着几十年前的秘密。",
+    "status": "published",
+    "category": "drama",
+    "created_at": "2026-11-30T14:18:19.627Z",
+    "updated_at": "2026-11-30T14:18:19.627Z",
+    "episodes": [
+      {
+        "id": 1,
+        "episode_number": 1,
+        "title": "潮水回来了",
+        "duration_seconds": 1420,
+        "play_url": "https://cdn.example.com/videos/last-tide/1.m3u8",
+        "is_locked": false,
+        "created_at": "2026-11-30T14:18:19.628Z",
+        "updated_at": "2026-11-30T14:18:19.628Z"
+      }
+    ]
+  }
+}
+```
+
+## 数据库迁移
+
+迁移文件位于 `migrations/`，按文件名升序执行，已执行的版本记录在 `schema_migrations` 表，重复运行会自动跳过。
+SQL 文件本身也使用 `IF NOT EXISTS`，可手工重复执行。
+
+```bash
+make migrate
+# 或指定目录
+go run ./cmd/migrate -dir migrations
+```
+
+新增迁移时追加编号文件（如 `0002_xxx.sql`）即可；当前表结构：
+
+- `series`：标题、封面、简介、状态、分类
+- `episodes`：所属剧集、集号、标题、时长、播放地址、是否锁定
 
 ## 配置
 
@@ -70,6 +180,15 @@ curl -i http://127.0.0.1:8080/readyz
 | `HTTP_CORS_ALLOWED_ORIGINS` | 空 | 允许的跨域来源，逗号分隔；`*` 表示允许任意来源 |
 | `LOG_LEVEL` | `info` | 日志级别：`debug` / `info` / `warn` / `error` |
 | `LOG_FORMAT` | `json` | 日志格式：`json` / `text` |
+| `DB_HOST` | `127.0.0.1` | MySQL 地址 |
+| `DB_PORT` | `3307` | MySQL 端口 |
+| `DB_USER` | `dramahub` | MySQL 用户 |
+| `DB_PASSWORD` | `dramahub` | MySQL 密码 |
+| `DB_NAME` | `dramahub` | 数据库名 |
+| `DB_MAX_OPEN_CONNS` | `25` | 最大打开连接数 |
+| `DB_MAX_IDLE_CONNS` | `10` | 最大空闲连接数 |
+| `DB_CONN_MAX_LIFETIME` | `30m` | 连接最长存活时间 |
+| `DB_CONN_MAX_IDLE_TIME` | `5m` | 连接最长空闲时间 |
 
 示例：
 
@@ -87,14 +206,18 @@ make vet            # go vet
 make lint           # go vet，并在已安装 golangci-lint 时额外执行
 make fmt            # gofmt
 make tidy           # go mod tidy
+make migrate        # 执行数据库迁移
+make compose-up     # 启动本地 MySQL
+make compose-down   # 停止本地 MySQL
 make docker-build   # 构建容器镜像
 ```
 
 ## Docker
 
 ```bash
+docker compose up -d   # MySQL
 make docker-build
 docker run --rm -p 8080:8080 dramahub:latest
 ```
 
-镜像为多阶段构建，运行时使用非 root 用户，并内置 `/healthz` 健康检查。
+应用镜像为多阶段构建，运行时使用非 root 用户，并内置 `/healthz` 健康检查。

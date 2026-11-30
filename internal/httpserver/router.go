@@ -8,6 +8,8 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/platojobs/dramahub/internal/middleware"
+	"github.com/platojobs/dramahub/internal/repository"
+	"github.com/platojobs/dramahub/internal/series"
 )
 
 // ReadinessCheck 描述一项就绪检查，例如数据库连通性。
@@ -19,9 +21,10 @@ type ReadinessCheck struct {
 
 // Dependencies 是 HTTP 层需要的依赖，业务模块后续也通过这里注入。
 type Dependencies struct {
-	Logger          *slog.Logger
-	CORSOrigins     []string
-	ReadinessChecks []ReadinessCheck
+	Logger           *slog.Logger
+	CORSOrigins      []string
+	ReadinessChecks  []ReadinessCheck
+	SeriesRepository *repository.SeriesRepository
 }
 
 // NewRouter 组装中间件、健康检查路由，并预留业务路由挂载点。
@@ -38,11 +41,10 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	router.GET("/healthz", healthHandler())
 	router.GET("/readyz", readyHandler(deps.ReadinessChecks))
 
-	// 业务接口挂载点：待数据库与接口契约确定后，在 /api/v1 下注册各业务模块。
-	// 例：
-	//   v1 := router.Group("/api/v1")
-	//   drama.RegisterRoutes(v1, deps.DramaService)
-	// 目前刻意不注册任何空壳业务路由。
+	api := router.Group("/api/v1")
+	seriesHandler := series.NewHandler(deps.SeriesRepository, deps.Logger)
+	api.GET("/series", seriesHandler.List)
+	api.GET("/series/:id", seriesHandler.Get)
 
 	return router
 }

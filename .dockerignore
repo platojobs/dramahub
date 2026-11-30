@@ -5,6 +5,7 @@ bin
 coverage.out
 *.test
 *.log
+.data
 .DS_Store
 .idea
 .vscode

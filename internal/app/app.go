@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,32 +11,47 @@ import (
 	"time"
 
 	"github.com/platojobs/dramahub/internal/config"
+	"github.com/platojobs/dramahub/internal/database"
 	"github.com/platojobs/dramahub/internal/httpserver"
+	"github.com/platojobs/dramahub/internal/repository"
 )
 
 const (
-	readTimeout  = 15 * time.Second
-	writeTimeout = 30 * time.Second
-	idleTimeout  = 60 * time.Second
+	readTimeout   = 15 * time.Second
+	writeTimeout  = 30 * time.Second
+	idleTimeout   = 60 * time.Second
+	dbPingTimeout = 2 * time.Second
 )
 
 // App 持有进程内需要被托管的资源。
 type App struct {
 	server          *http.Server
+	db              *sql.DB
 	logger          *slog.Logger
 	shutdownTimeout time.Duration
 }
 
-// New 完成依赖装配。后续接入数据库、缓存、业务服务时在这里创建并注入。
-func New(cfg config.Config, logger *slog.Logger) *App {
-	// TODO(数据库): 待选型确定后在此建立连接池，并把 Ping 注册为就绪检查：
-	//   checks = append(checks, httpserver.ReadinessCheck{Name: "database", Check: db.PingContext})
-	var checks []httpserver.ReadinessCheck
+// New 完成依赖装配：数据库连接池、仓储、HTTP 路由与就绪检查。
+func New(cfg config.Config, logger *slog.Logger) (*App, error) {
+	db, err := database.Open(cfg.DB, false)
+	if err != nil {
+		return nil, err
+	}
+
+	checks := []httpserver.ReadinessCheck{{
+		Name: "database",
+		Check: func(ctx context.Context) error {
+			pingCtx, cancel := context.WithTimeout(ctx, dbPingTimeout)
+			defer cancel()
+			return db.PingContext(pingCtx)
+		},
+	}}
 
 	router := httpserver.NewRouter(httpserver.Dependencies{
-		Logger:          logger,
-		CORSOrigins:     cfg.HTTP.CORSAllowedOrigins,
-		ReadinessChecks: checks,
+		Logger:           logger,
+		CORSOrigins:      cfg.HTTP.CORSAllowedOrigins,
+		ReadinessChecks:  checks,
+		SeriesRepository: repository.NewSeriesRepository(db),
 	})
 
 	return &App{
@@ -47,13 +63,20 @@ func New(cfg config.Config, logger *slog.Logger) *App {
 			WriteTimeout:      writeTimeout,
 			IdleTimeout:       idleTimeout,
 		},
+		db:              db,
 		logger:          logger,
 		shutdownTimeout: cfg.HTTP.ShutdownTimeout,
-	}
+	}, nil
 }
 
 // Run 启动 HTTP 服务，并在 ctx 取消后优雅关停。
 func (a *App) Run(ctx context.Context) error {
+	defer func() {
+		if err := a.db.Close(); err != nil {
+			a.logger.Warn("close database failed", slog.Any("error", err))
+		}
+	}()
+
 	errCh := make(chan error, 1)
 	go func() {
 		a.logger.Info("http server listening", slog.String("addr", a.server.Addr))

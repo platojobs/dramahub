@@ -2,7 +2,7 @@ APP_NAME := dramahub
 BIN_DIR := bin
 GO ?= go
 
-.PHONY: run build test vet lint fmt tidy clean docker-build
+.PHONY: run build test vet lint fmt tidy clean docker-build migrate compose-up compose-down
 
 run:
 	$(GO) run ./cmd/server
@@ -35,3 +35,12 @@ clean:
 
 docker-build:
 	docker build -t $(APP_NAME):latest .
+
+migrate:
+	$(GO) run ./cmd/migrate
+
+compose-up:
+	docker compose up -d
+
+compose-down:
+	docker compose down

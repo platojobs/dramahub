@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -16,6 +17,16 @@ const (
 	DefaultHTTPShutdownTimeout   = 15 * time.Second
 	DefaultLogLevel              = slog.LevelInfo
 	DefaultLogFormat             = "json"
+
+	DefaultDBHost            = "127.0.0.1"
+	DefaultDBPort            = 3307
+	DefaultDBUser            = "dramahub"
+	DefaultDBPassword        = "dramahub"
+	DefaultDBName            = "dramahub"
+	DefaultDBMaxOpenConns    = 25
+	DefaultDBMaxIdleConns    = 10
+	DefaultDBConnMaxLifetime = 30 * time.Minute
+	DefaultDBConnMaxIdleTime = 5 * time.Minute
 )
 
 // Config 汇总服务运行所需的全部配置。
@@ -23,6 +34,7 @@ type Config struct {
 	Env  string
 	HTTP HTTPConfig
 	Log  LogConfig
+	DB   DBConfig
 }
 
 // HTTPConfig 描述 HTTP 服务层的配置。
@@ -37,6 +49,19 @@ type HTTPConfig struct {
 type LogConfig struct {
 	Level  slog.Level
 	Format string
+}
+
+// DBConfig 描述 MySQL 连接与连接池配置。
+type DBConfig struct {
+	Host            string
+	Port            int
+	User            string
+	Password        string
+	Name            string
+	MaxOpenConns    int
+	MaxIdleConns    int
+	ConnMaxLifetime time.Duration
+	ConnMaxIdleTime time.Duration
 }
 
 // Load 读取环境变量并应用默认值。
@@ -54,6 +79,17 @@ func Load() (Config, error) {
 			Level:  DefaultLogLevel,
 			Format: envString("LOG_FORMAT", DefaultLogFormat),
 		},
+		DB: DBConfig{
+			Host:            envString("DB_HOST", DefaultDBHost),
+			Port:            DefaultDBPort,
+			User:            envString("DB_USER", DefaultDBUser),
+			Password:        envString("DB_PASSWORD", DefaultDBPassword),
+			Name:            envString("DB_NAME", DefaultDBName),
+			MaxOpenConns:    DefaultDBMaxOpenConns,
+			MaxIdleConns:    DefaultDBMaxIdleConns,
+			ConnMaxLifetime: DefaultDBConnMaxLifetime,
+			ConnMaxIdleTime: DefaultDBConnMaxIdleTime,
+		},
 	}
 
 	var err error
@@ -61,6 +97,21 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	if cfg.HTTP.ShutdownTimeout, err = envDuration("HTTP_SHUTDOWN_TIMEOUT", DefaultHTTPShutdownTimeout); err != nil {
+		return Config{}, err
+	}
+	if cfg.DB.Port, err = envInt("DB_PORT", DefaultDBPort); err != nil {
+		return Config{}, err
+	}
+	if cfg.DB.MaxOpenConns, err = envInt("DB_MAX_OPEN_CONNS", DefaultDBMaxOpenConns); err != nil {
+		return Config{}, err
+	}
+	if cfg.DB.MaxIdleConns, err = envInt("DB_MAX_IDLE_CONNS", DefaultDBMaxIdleConns); err != nil {
+		return Config{}, err
+	}
+	if cfg.DB.ConnMaxLifetime, err = envDuration("DB_CONN_MAX_LIFETIME", DefaultDBConnMaxLifetime); err != nil {
+		return Config{}, err
+	}
+	if cfg.DB.ConnMaxIdleTime, err = envDuration("DB_CONN_MAX_IDLE_TIME", DefaultDBConnMaxIdleTime); err != nil {
 		return Config{}, err
 	}
 	if raw := strings.TrimSpace(os.Getenv("LOG_LEVEL")); raw != "" {
@@ -80,10 +131,29 @@ func (c Config) validate() error {
 	}
 	switch c.Log.Format {
 	case "json", "text":
-		return nil
 	default:
 		return fmt.Errorf("配置项 LOG_FORMAT 非法: %q（可选值 json/text）", c.Log.Format)
 	}
+
+	if strings.TrimSpace(c.DB.Host) == "" {
+		return fmt.Errorf("配置项 DB_HOST 不能为空")
+	}
+	if c.DB.Port < 1 || c.DB.Port > 65535 {
+		return fmt.Errorf("配置项 DB_PORT 非法: %d（需在 1-65535 之间）", c.DB.Port)
+	}
+	if strings.TrimSpace(c.DB.User) == "" {
+		return fmt.Errorf("配置项 DB_USER 不能为空")
+	}
+	if strings.TrimSpace(c.DB.Name) == "" {
+		return fmt.Errorf("配置项 DB_NAME 不能为空")
+	}
+	if c.DB.MaxOpenConns < 1 {
+		return fmt.Errorf("配置项 DB_MAX_OPEN_CONNS 非法: %d（需大于 0）", c.DB.MaxOpenConns)
+	}
+	if c.DB.MaxIdleConns < 0 || c.DB.MaxIdleConns > c.DB.MaxOpenConns {
+		return fmt.Errorf("配置项 DB_MAX_IDLE_CONNS 非法: %d（需在 0-%d 之间）", c.DB.MaxIdleConns, c.DB.MaxOpenConns)
+	}
+	return nil
 }
 
 func envString(key, fallback string) string {
@@ -121,4 +191,16 @@ func envDuration(key string, fallback time.Duration) (time.Duration, error) {
 		return 0, fmt.Errorf("配置项 %s 非法: %q（需为正的时间长度，如 5s、1m）", key, raw)
 	}
 	return d, nil
+}
+
+func envInt(key string, fallback int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("配置项 %s 非法: %q（需为整数）", key, raw)
+	}
+	return n, nil
 }

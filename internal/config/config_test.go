@@ -38,6 +38,30 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Log.Format != config.DefaultLogFormat {
 		t.Errorf("Log.Format = %q, want %q", cfg.Log.Format, config.DefaultLogFormat)
 	}
+	if cfg.DB.Host != config.DefaultDBHost {
+		t.Errorf("DB.Host = %q, want %q", cfg.DB.Host, config.DefaultDBHost)
+	}
+	if cfg.DB.Port != config.DefaultDBPort {
+		t.Errorf("DB.Port = %d, want %d", cfg.DB.Port, config.DefaultDBPort)
+	}
+	if cfg.DB.User != config.DefaultDBUser {
+		t.Errorf("DB.User = %q, want %q", cfg.DB.User, config.DefaultDBUser)
+	}
+	if cfg.DB.Name != config.DefaultDBName {
+		t.Errorf("DB.Name = %q, want %q", cfg.DB.Name, config.DefaultDBName)
+	}
+	if cfg.DB.MaxOpenConns != config.DefaultDBMaxOpenConns {
+		t.Errorf("DB.MaxOpenConns = %d, want %d", cfg.DB.MaxOpenConns, config.DefaultDBMaxOpenConns)
+	}
+	if cfg.DB.MaxIdleConns != config.DefaultDBMaxIdleConns {
+		t.Errorf("DB.MaxIdleConns = %d, want %d", cfg.DB.MaxIdleConns, config.DefaultDBMaxIdleConns)
+	}
+	if cfg.DB.ConnMaxLifetime != config.DefaultDBConnMaxLifetime {
+		t.Errorf("DB.ConnMaxLifetime = %v, want %v", cfg.DB.ConnMaxLifetime, config.DefaultDBConnMaxLifetime)
+	}
+	if cfg.DB.ConnMaxIdleTime != config.DefaultDBConnMaxIdleTime {
+		t.Errorf("DB.ConnMaxIdleTime = %v, want %v", cfg.DB.ConnMaxIdleTime, config.DefaultDBConnMaxIdleTime)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -49,6 +73,15 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("HTTP_CORS_ALLOWED_ORIGINS", "https://web.example.com, https://admin.example.com,")
 	t.Setenv("LOG_LEVEL", "debug")
 	t.Setenv("LOG_FORMAT", "text")
+	t.Setenv("DB_HOST", "db.internal")
+	t.Setenv("DB_PORT", "3308")
+	t.Setenv("DB_USER", "app")
+	t.Setenv("DB_PASSWORD", "secret")
+	t.Setenv("DB_NAME", "drama")
+	t.Setenv("DB_MAX_OPEN_CONNS", "40")
+	t.Setenv("DB_MAX_IDLE_CONNS", "20")
+	t.Setenv("DB_CONN_MAX_LIFETIME", "10m")
+	t.Setenv("DB_CONN_MAX_IDLE_TIME", "2m")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -84,6 +117,21 @@ func TestLoadOverrides(t *testing.T) {
 	if cfg.Log.Format != "text" {
 		t.Errorf("Log.Format = %q, want %q", cfg.Log.Format, "text")
 	}
+	if cfg.DB.Host != "db.internal" || cfg.DB.Port != 3308 {
+		t.Errorf("DB addr = %s:%d, want db.internal:3308", cfg.DB.Host, cfg.DB.Port)
+	}
+	if cfg.DB.User != "app" || cfg.DB.Password != "secret" || cfg.DB.Name != "drama" {
+		t.Errorf("DB credentials = %q/%q/%q, want app/secret/drama", cfg.DB.User, cfg.DB.Password, cfg.DB.Name)
+	}
+	if cfg.DB.MaxOpenConns != 40 || cfg.DB.MaxIdleConns != 20 {
+		t.Errorf("DB pool = %d/%d, want 40/20", cfg.DB.MaxOpenConns, cfg.DB.MaxIdleConns)
+	}
+	if cfg.DB.ConnMaxLifetime != 10*time.Minute {
+		t.Errorf("DB.ConnMaxLifetime = %v, want 10m", cfg.DB.ConnMaxLifetime)
+	}
+	if cfg.DB.ConnMaxIdleTime != 2*time.Minute {
+		t.Errorf("DB.ConnMaxIdleTime = %v, want 2m", cfg.DB.ConnMaxIdleTime)
+	}
 }
 
 func TestLoadInvalidValues(t *testing.T) {
@@ -97,6 +145,11 @@ func TestLoadInvalidValues(t *testing.T) {
 		{name: "non-positive duration", key: "HTTP_SHUTDOWN_TIMEOUT", value: "-1s", wantErr: "HTTP_SHUTDOWN_TIMEOUT"},
 		{name: "invalid log level", key: "LOG_LEVEL", value: "verbose", wantErr: "LOG_LEVEL"},
 		{name: "invalid log format", key: "LOG_FORMAT", value: "xml", wantErr: "LOG_FORMAT"},
+		{name: "invalid db port", key: "DB_PORT", value: "70000", wantErr: "DB_PORT"},
+		{name: "invalid db port syntax", key: "DB_PORT", value: "mysql", wantErr: "DB_PORT"},
+		{name: "invalid db max open conns", key: "DB_MAX_OPEN_CONNS", value: "0", wantErr: "DB_MAX_OPEN_CONNS"},
+		{name: "invalid db max idle conns", key: "DB_MAX_IDLE_CONNS", value: "30", wantErr: "DB_MAX_IDLE_CONNS"},
+		{name: "invalid db conn max lifetime", key: "DB_CONN_MAX_LIFETIME", value: "forever", wantErr: "DB_CONN_MAX_LIFETIME"},
 	}
 
 	for _, tt := range tests {
@@ -126,6 +179,15 @@ func clearEnv(t *testing.T) {
 		"HTTP_CORS_ALLOWED_ORIGINS",
 		"LOG_LEVEL",
 		"LOG_FORMAT",
+		"DB_HOST",
+		"DB_PORT",
+		"DB_USER",
+		"DB_PASSWORD",
+		"DB_NAME",
+		"DB_MAX_OPEN_CONNS",
+		"DB_MAX_IDLE_CONNS",
+		"DB_CONN_MAX_LIFETIME",
+		"DB_CONN_MAX_IDLE_TIME",
 	} {
 		t.Setenv(key, "")
 	}
