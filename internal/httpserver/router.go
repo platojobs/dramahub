@@ -9,6 +9,7 @@ import (
 
 	"github.com/platojobs/dramahub/internal/middleware"
 	"github.com/platojobs/dramahub/internal/playback"
+	"github.com/platojobs/dramahub/internal/progress"
 	"github.com/platojobs/dramahub/internal/repository"
 	"github.com/platojobs/dramahub/internal/series"
 )
@@ -26,6 +27,7 @@ type Dependencies struct {
 	CORSOrigins      []string
 	ReadinessChecks  []ReadinessCheck
 	SeriesRepository *repository.SeriesRepository
+	ProgressRepo     *repository.ProgressRepository
 	PlaybackSigner   *playback.Signer
 	PublicBaseURL    string
 	MediaDir         string
@@ -69,6 +71,11 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	api.GET("/episodes/:id/play", playbackHandler.Issue)
 	api.GET("/episodes/:id/play/verify", playbackHandler.Verify)
 	api.GET("/episodes/:id/media", playbackHandler.Media)
+	api.HEAD("/episodes/:id/media", playbackHandler.Media)
+
+	progressHandler := progress.NewHandler(deps.ProgressRepo, deps.SeriesRepository, deps.Logger)
+	api.PUT("/progress", progressHandler.Put)
+	api.GET("/progress", progressHandler.Get)
 
 	return router
 }

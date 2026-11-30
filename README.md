@@ -234,7 +234,52 @@ make media   # 用 ffmpeg 生成 10 秒测试视频到 ./media/last-tide/
 
 服务启动时会创建该目录并打印绝对路径；seed 中的 `play_url` 指向 `/media/last-tide/1.mp4` 等路径。
 注意：签名播放地址实际走 `/api/v1/episodes/:id/media`（会校验签名后流式返回文件），
-`/media/*` 仅用于直接访问样例文件。
+`/media/*` 仅用于直接访问样例文件。两者都支持 `Range` 与 `HEAD`，`HEAD` 返回正确的 `Content-Length`。
+
+### PUT /api/v1/progress
+
+同步匿名设备的观看进度，按 `device_id + series_id` 唯一。
+
+```json
+{
+  "device_id": "device-abc-123",
+  "series_id": 1,
+  "episode_id": 1,
+  "position_sec": 42,
+  "duration_sec": 1420
+}
+```
+
+规则：同一设备同一剧集以服务端最后收到的一次上报为准（last-write-wins），`updated_at` 使用服务端时间，
+允许用户回退进度。`device_id` 需为 8-64 位字母、数字或 `._-:`，否则返回 400/`40001`；
+`position_sec` 需在 `0-duration_sec` 之间且 `duration_sec` 大于 0。
+
+### GET /api/v1/progress?device_id=
+
+按更新时间倒序分页返回该设备的观看历史，参数与列表接口一致（`page`、`page_size`）。
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "items": [
+      {
+        "device_id": "device-abc-123",
+        "series_id": 1,
+        "episode_id": 1,
+        "position_sec": 42,
+        "duration_sec": 1420,
+        "updated_at": "2026-12-01T08:00:00Z"
+      }
+    ],
+    "page": 1,
+    "page_size": 20,
+    "total": 1,
+    "has_more": false
+  }
+}
+```
 
 ## 数据库迁移
 
@@ -251,6 +296,7 @@ go run ./cmd/migrate -dir migrations
 
 - `series`：标题、封面、简介、状态、分类
 - `episodes`：所属剧集、集号、标题、时长、播放地址、是否锁定
+- `watch_progress`：匿名设备观看进度，`device_id + series_id` 唯一
 
 ## 配置
 

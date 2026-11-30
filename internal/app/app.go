@@ -61,6 +61,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		CORSOrigins:      cfg.HTTP.CORSAllowedOrigins,
 		ReadinessChecks:  checks,
 		SeriesRepository: repository.NewSeriesRepository(db),
+		ProgressRepo:     repository.NewProgressRepository(db),
 		PlaybackSigner:   playback.NewSigner(cfg.Playback.SigningSecret, cfg.Playback.URLTTL),
 		PublicBaseURL:    cfg.Playback.PublicBaseURL,
 		MediaDir:         mediaDir,
