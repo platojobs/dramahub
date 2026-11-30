@@ -281,6 +281,26 @@ make media   # 用 ffmpeg 生成 10 秒测试视频到 ./media/last-tide/
 }
 ```
 
+### POST /api/v1/favorites
+
+收藏剧集，按 `device_id + series_id` 唯一。幂等：重复收藏不报错，返回同一条记录并保留首次收藏时间。
+
+```json
+{ "device_id": "device-abc-123", "series_id": 1 }
+```
+
+### DELETE /api/v1/favorites/:series_id?device_id=
+
+取消收藏。语义与 REST 幂等一致：
+
+- 取消成功与「本来就没有收藏」都返回 **204 No Content**（空响应）
+- 剧集不存在 → 404 / `40401`
+- `device_id` 缺失或非法、`series_id` 非法 → 400 / `40001`
+
+### GET /api/v1/favorites?device_id=
+
+按收藏时间倒序分页返回，参数与分页约定同上，返回 `items`（`device_id`、`series_id`、`created_at`）与分页元信息。
+
 ## 数据库迁移
 
 迁移文件位于 `migrations/`，按文件名升序执行，已执行的版本记录在 `schema_migrations` 表，重复运行会自动跳过。
@@ -297,6 +317,7 @@ go run ./cmd/migrate -dir migrations
 - `series`：标题、封面、简介、状态、分类
 - `episodes`：所属剧集、集号、标题、时长、播放地址、是否锁定
 - `watch_progress`：匿名设备观看进度，`device_id + series_id` 唯一
+- `favorites`：匿名设备追剧收藏，`device_id + series_id` 唯一，记录首次收藏时间
 
 ## 配置
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/platojobs/dramahub/internal/favorites"
 	"github.com/platojobs/dramahub/internal/middleware"
 	"github.com/platojobs/dramahub/internal/playback"
 	"github.com/platojobs/dramahub/internal/progress"
@@ -28,6 +29,7 @@ type Dependencies struct {
 	ReadinessChecks  []ReadinessCheck
 	SeriesRepository *repository.SeriesRepository
 	ProgressRepo     *repository.ProgressRepository
+	FavoriteRepo     *repository.FavoriteRepository
 	PlaybackSigner   *playback.Signer
 	PublicBaseURL    string
 	MediaDir         string
@@ -76,6 +78,11 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	progressHandler := progress.NewHandler(deps.ProgressRepo, deps.SeriesRepository, deps.Logger)
 	api.PUT("/progress", progressHandler.Put)
 	api.GET("/progress", progressHandler.Get)
+
+	favoritesHandler := favorites.NewHandler(deps.FavoriteRepo, deps.SeriesRepository, deps.Logger)
+	api.POST("/favorites", favoritesHandler.Add)
+	api.DELETE("/favorites/:series_id", favoritesHandler.Delete)
+	api.GET("/favorites", favoritesHandler.List)
 
 	return router
 }

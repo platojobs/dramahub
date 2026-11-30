@@ -9,16 +9,19 @@ import (
 	"testing"
 )
 
-// TestOpenAPIPathsMatchRoutes 保证 openapi.yaml 中记录的路径与 gin 实际注册的 GET 路由一致。
+// TestOpenAPIPathsMatchRoutes 保证 openapi.yaml 中记录的路径与 gin 实际注册的路由一致。
 func TestOpenAPIPathsMatchRoutes(t *testing.T) {
 	router := newRouter(t, nil)
 
 	got := make([]string, 0, len(router.Routes()))
+	seen := make(map[string]struct{}, len(router.Routes()))
 	for _, route := range router.Routes() {
-		if route.Method != "GET" {
+		path := normalizeRoutePath(route.Path)
+		if _, ok := seen[path]; ok {
 			continue
 		}
-		got = append(got, normalizeRoutePath(route.Path))
+		seen[path] = struct{}{}
+		got = append(got, path)
 	}
 
 	docFile := filepath.Join("..", "..", "openapi.yaml")

@@ -408,6 +408,132 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /api/v1/favorites:
+    get:
+      summary: 查询设备追剧列表
+      description: 按收藏时间倒序分页返回某设备的收藏。
+      operationId: listFavorites
+      parameters:
+        - name: device_id
+          in: query
+          description: 客户端生成的稳定设备标识（8-64 位字母、数字或 ._-:）
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$"
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FavoriteListEnvelope"
+        "400":
+          description: device_id 或分页参数非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    post:
+      summary: 收藏剧集
+      description: 幂等：重复收藏不报错，保留首次收藏时间。
+      operationId: addFavorite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FavoriteAdd"
+      responses:
+        "200":
+          description: 收藏成功（含重复收藏）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FavoriteEnvelope"
+        "400":
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: 剧集不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /api/v1/favorites/{series_id}:
+    delete:
+      summary: 取消收藏
+      description: |
+        幂等语义：取消成功与「本来就没有收藏」都返回 204 空响应；
+        剧集不存在返回 404，device_id 缺失或非法返回 400。
+      operationId: removeFavorite
+      parameters:
+        - name: series_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: device_id
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$"
+      responses:
+        "204":
+          description: 取消成功（或本就没有收藏）
+        "400":
+          description: device_id 或 series_id 非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: 剧集不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /media/{filepath}:
     get:
       summary: 获取样例媒体文件
@@ -721,6 +847,72 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/Progress"
+            page:
+              type: integer
+            page_size:
+              type: integer
+            total:
+              type: integer
+              format: int64
+            has_more:
+              type: boolean
+
+    FavoriteAdd:
+      type: object
+      required: [device_id, series_id]
+      properties:
+        device_id:
+          type: string
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$"
+        series_id:
+          type: integer
+          format: int64
+          minimum: 1
+
+    Favorite:
+      type: object
+      required: [device_id, series_id, created_at]
+      properties:
+        device_id:
+          type: string
+        series_id:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+
+    FavoriteEnvelope:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: "#/components/schemas/Favorite"
+
+    FavoriteListEnvelope:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          type: object
+          required: [items, page, page_size, total, has_more]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/Favorite"
             page:
               type: integer
             page_size:
