@@ -684,6 +684,127 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /api/v1/likes:
+    put:
+      summary: 点赞
+      description: 按 device_id + target_type + target_id 唯一，重复点赞幂等。
+      operationId: addLike
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LikeRequest"
+      responses:
+        "200":
+          description: 点赞成功（含重复点赞），返回当前计数
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LikeEnvelope"
+        "400":
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: 目标不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    delete:
+      summary: 取消点赞
+      description: 幂等：未点赞也返回 204。
+      operationId: removeLike
+      parameters:
+        - name: device_id
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$"
+        - name: target_type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [series, episode]
+        - name: target_id
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "204":
+          description: 取消成功（或本就没有点赞）
+        "400":
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: 目标不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /api/v1/likes/counts:
+    get:
+      summary: 批量查询点赞数
+      description: 一次最多查询 100 个目标，未点赞的 id 返回 0。
+      operationId: getLikeCounts
+      parameters:
+        - name: target_type
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [series, episode]
+        - name: ids
+          in: query
+          description: 逗号分隔的 1-100 个正整数
+          required: true
+          schema:
+            type: string
+            example: "1,2,3"
+      responses:
+        "200":
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LikeCountsEnvelope"
+        "400":
+          description: target_type 或 ids 非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /media/{filepath}:
     get:
       summary: 获取样例媒体文件
@@ -732,7 +853,7 @@ components:
 
     Series:
       type: object
-      required: [id, title, cover_url, description, status, category, created_at, updated_at]
+      required: [id, title, cover_url, description, status, category, like_count, created_at, updated_at]
       properties:
         id:
           type: integer
@@ -749,6 +870,10 @@ components:
         category:
           type: string
           example: drama
+        like_count:
+          type: integer
+          format: int64
+          description: 剧集点赞总数
         created_at:
           type: string
           format: date-time
@@ -1175,6 +1300,80 @@ components:
               format: int64
             has_more:
               type: boolean
+
+    LikeRequest:
+      type: object
+      required: [device_id, target_type, target_id]
+      properties:
+        device_id:
+          type: string
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$"
+        target_type:
+          type: string
+          enum: [series, episode]
+        target_id:
+          type: integer
+          format: int64
+          minimum: 1
+
+    LikeResponse:
+      type: object
+      required: [device_id, target_type, target_id, like_count]
+      properties:
+        device_id:
+          type: string
+        target_type:
+          type: string
+          enum: [series, episode]
+        target_id:
+          type: integer
+          format: int64
+        like_count:
+          type: integer
+          format: int64
+
+    LikeEnvelope:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: "#/components/schemas/LikeResponse"
+
+    LikeCountsEnvelope:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          type: object
+          required: [target_type, items]
+          properties:
+            target_type:
+              type: string
+              enum: [series, episode]
+            items:
+              type: array
+              items:
+                type: object
+                required: [target_id, like_count]
+                properties:
+                  target_id:
+                    type: integer
+                    format: int64
+                  like_count:
+                    type: integer
+                    format: int64
 
     ErrorEnvelope:
       type: object

@@ -41,6 +41,7 @@ type seriesResponse struct {
 	Description string    `json:"description"`
 	Status      string    `json:"status"`
 	Category    string    `json:"category"`
+	LikeCount   int64     `json:"like_count"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
@@ -178,6 +179,7 @@ func toSeriesResponse(item repository.Series) seriesResponse {
 		Description: item.Description,
 		Status:      item.Status,
 		Category:    item.Category,
+		LikeCount:   item.LikeCount,
 		CreatedAt:   item.CreatedAt,
 		UpdatedAt:   item.UpdatedAt,
 	}

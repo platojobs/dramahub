@@ -9,6 +9,7 @@ import (
 
 	"github.com/platojobs/dramahub/internal/comments"
 	"github.com/platojobs/dramahub/internal/favorites"
+	"github.com/platojobs/dramahub/internal/likes"
 	"github.com/platojobs/dramahub/internal/middleware"
 	"github.com/platojobs/dramahub/internal/playback"
 	"github.com/platojobs/dramahub/internal/progress"
@@ -32,6 +33,7 @@ type Dependencies struct {
 	ProgressRepo     *repository.ProgressRepository
 	FavoriteRepo     *repository.FavoriteRepository
 	CommentRepo      *repository.CommentRepository
+	LikeRepo         *repository.LikeRepository
 	PlaybackSigner   *playback.Signer
 	PublicBaseURL    string
 	MediaDir         string
@@ -90,6 +92,11 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	api.GET("/series/:id/comments", commentsHandler.List)
 	api.POST("/series/:id/comments", commentsHandler.Create)
 	api.DELETE("/comments/:id", commentsHandler.Delete)
+
+	likesHandler := likes.NewHandler(deps.LikeRepo, deps.SeriesRepository, deps.SeriesRepository, deps.Logger)
+	api.PUT("/likes", likesHandler.Add)
+	api.DELETE("/likes", likesHandler.Delete)
+	api.GET("/likes/counts", likesHandler.Counts)
 
 	return router
 }

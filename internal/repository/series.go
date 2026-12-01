@@ -21,6 +21,7 @@ type Series struct {
 	Description string
 	Status      string
 	Category    string
+	LikeCount   int64
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -77,6 +78,9 @@ func NewSeriesRepository(db *sql.DB) *SeriesRepository {
 const (
 	seriesColumns  = `id, title, cover_url, description, status, category, created_at, updated_at`
 	episodeColumns = `id, series_id, episode_number, title, duration_seconds, play_url, is_locked, created_at, updated_at`
+
+	// seriesLikeJoin 用一次聚合 join 带出点赞数，避免逐条查询。
+	seriesLikeJoin = ` LEFT JOIN (SELECT target_id, COUNT(*) AS cnt FROM likes WHERE target_type = 'series' GROUP BY target_id) AS lc ON lc.target_id = series.id`
 )
 
 // List 按分类、关键词与分页查询剧集，并返回总数。
@@ -104,7 +108,8 @@ func (r *SeriesRepository) List(ctx context.Context, filter ListFilter) (SeriesP
 		return SeriesPage{}, fmt.Errorf("count series: %w", err)
 	}
 
-	query := "SELECT " + seriesColumns + " FROM series" + where + " ORDER BY id DESC LIMIT ? OFFSET ?"
+	query := "SELECT " + seriesColumns + ", COALESCE(lc.cnt, 0) FROM series" + seriesLikeJoin + where +
+		" ORDER BY id DESC LIMIT ? OFFSET ?"
 	listArgs := append(append([]any{}, args...), filter.PageSize, (filter.Page-1)*filter.PageSize)
 
 	rows, err := r.db.QueryContext(ctx, query, listArgs...)
@@ -159,7 +164,9 @@ func likePattern(keyword string) string {
 
 // GetByID 查询单个剧集及其全部分集；不存在时返回 ErrNotFound。
 func (r *SeriesRepository) GetByID(ctx context.Context, id uint64) (SeriesDetail, error) {
-	row := r.db.QueryRowContext(ctx, "SELECT "+seriesColumns+" FROM series WHERE id = ?", id)
+	row := r.db.QueryRowContext(ctx, "SELECT "+seriesColumns+
+		", (SELECT COUNT(*) FROM likes l WHERE l.target_type = 'series' AND l.target_id = series.id)"+
+		" FROM series WHERE id = ?", id)
 	series, err := scanSeries(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return SeriesDetail{}, ErrNotFound
@@ -225,6 +232,7 @@ func scanSeries(scanner rowScanner) (Series, error) {
 		&s.Category,
 		&s.CreatedAt,
 		&s.UpdatedAt,
+		&s.LikeCount,
 	)
 	return s, err
 }

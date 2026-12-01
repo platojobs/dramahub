@@ -320,6 +320,24 @@ make media   # 用 ffmpeg 生成 10 秒测试视频到 ./media/last-tide/
 仅允许删除本人（同 `device_id`）评论，成功返回 204；他人评论返回 403/`40304`；
 评论不存在返回 404/`40401`。删除顶层评论会级联删除其一级回复。
 
+### PUT /api/v1/likes
+
+点赞剧集或分集，`target_type` 取 `series` 或 `episode`。按 `device_id + target_type + target_id` 唯一，
+重复点赞幂等，返回当前 `like_count`。
+
+```json
+{ "device_id": "device-abc-123", "target_type": "series", "target_id": 1 }
+```
+
+### DELETE /api/v1/likes?device_id=&target_type=&target_id=
+
+取消点赞，未点赞也返回 204（幂等）；目标不存在返回 404/`40401`。
+
+### GET /api/v1/likes/counts?target_type=&ids=1,2,3
+
+批量查询点赞数，一次最多 100 个 id，未点赞的返回 0。剧集列表与详情响应中的 `like_count`
+由同一份数据聚合得出（列表用聚合 join，详情用子查询，均非 N+1）。
+
 ## 数据库迁移
 
 迁移文件位于 `migrations/`，按文件名升序执行，已执行的版本记录在 `schema_migrations` 表，重复运行会自动跳过。
@@ -338,6 +356,7 @@ go run ./cmd/migrate -dir migrations
 - `watch_progress`：匿名设备观看进度，`device_id + series_id` 唯一
 - `favorites`：匿名设备追剧收藏，`device_id + series_id` 唯一，记录首次收藏时间
 - `comments`：剧集评论与一级回复（`parent_id` 指向顶层评论，不支持多级嵌套）
+- `likes`：点赞记录，`device_id + target_type(series|episode) + target_id` 唯一
 
 ## 配置
 
