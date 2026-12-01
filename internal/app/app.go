@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/platojobs/dramahub/internal/auth"
 	"github.com/platojobs/dramahub/internal/config"
 	"github.com/platojobs/dramahub/internal/database"
 	"github.com/platojobs/dramahub/internal/httpserver"
@@ -56,6 +57,9 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 	}
 	logger.Info("static media directory", slog.String("dir", mediaDir), slog.String("url_prefix", "/media"))
 
+	tokens := auth.NewTokenizer(cfg.Auth.JWTSecret, cfg.Auth.JWTTTL)
+	accountsRepo := repository.NewAccountsRepository(db)
+
 	router := httpserver.NewRouter(httpserver.Dependencies{
 		Logger:           logger,
 		CORSOrigins:      cfg.HTTP.CORSAllowedOrigins,
@@ -66,6 +70,9 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		CommentRepo:      repository.NewCommentRepository(db),
 		LikeRepo:         repository.NewLikeRepository(db),
 		WalletRepo:       repository.NewWalletRepository(db),
+		AccountRepo:      accountsRepo,
+		AuthHandler:      auth.NewHandler(accountsRepo, tokens, logger),
+		AuthTokens:       tokens,
 		PlaybackSigner:   playback.NewSigner(cfg.Playback.SigningSecret, cfg.Playback.URLTTL),
 		PublicBaseURL:    cfg.Playback.PublicBaseURL,
 		MediaDir:         mediaDir,

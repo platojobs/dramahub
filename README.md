@@ -2,7 +2,8 @@
 
 DramaSwift 的配套 Go 后端。
 
-当前已提供内容目录：MySQL 存储的剧集与分集，以及只读查询接口。业务写接口尚未开放。
+当前已提供内容目录、播放签名、进度/收藏/评论/点赞同步、每日签到与金币钱包，
+以及可选的邮箱账号（JWT 登录后把设备数据归集到账号）。
 
 ## 技术栈
 
@@ -11,6 +12,7 @@ DramaSwift 的配套 Go 后端。
 - [go-sql-driver/mysql](https://github.com/go-sql-driver/mysql) MySQL 驱动
 - 不引入 ORM，SQL 手写并集中在 `internal/repository`
 - 标准库 `log/slog` 结构化日志
+- 账号密码使用 `golang.org/x/crypto/bcrypt` 慢哈希；JWT 用标准库手写 HS256
 
 ## 目录结构
 
@@ -21,6 +23,7 @@ DramaSwift 的配套 Go 后端。
 │   └── migrate/             # 数据库迁移命令
 ├── internal/
 │   ├── app/                 # 依赖装配、HTTP 生命周期、数据库就绪检查
+│   ├── auth/                # 账号注册登录、bcrypt、JWT 与鉴权中间件
 │   ├── config/              # 环境变量配置解析与校验
 │   ├── database/            # MySQL 连接池与 DSN 构造
 │   ├── httpserver/          # 路由注册、/healthz 与 /readyz
@@ -87,11 +90,13 @@ curl -i http://127.0.0.1:8080/api/v1/episodes/1/play
 | --- | --- | --- |
 | `0` | 200 | 成功 |
 | `40001` | 400 | 请求参数非法 |
+| `40101` | 401 | 未登录、token 无效或已过期 |
 | `40301` | 403 | 分集已锁定，无法获取播放地址 |
 | `40302` | 403 | 播放地址已过期 |
 | `40303` | 403 | 播放签名无效 |
 | `40304` | 403 | 无权操作（如删除他人评论） |
 | `40401` | 404 | 资源不存在 |
+| `40901` | 409 | 邮箱已注册或设备已绑定其他账号 |
 | `41301` | 413 | 请求体超过上限 |
 | `50001` | 500 | 服务内部错误 |
 
@@ -257,7 +262,8 @@ make media   # 用 ffmpeg 生成 10 秒测试视频到 ./media/last-tide/
 
 ### GET /api/v1/progress?device_id=
 
-按更新时间倒序分页返回该设备的观看历史，参数与列表接口一致（`page`、`page_size`）。
+按更新时间倒序分页返回观看历史，参数与列表接口一致（`page`、`page_size`）。
+带 `Authorization: Bearer <token>` 时优先按账号读取并忽略 `device_id`，详见「账号与登录」。
 
 ```json
 {
@@ -301,6 +307,7 @@ make media   # 用 ffmpeg 生成 10 秒测试视频到 ./media/last-tide/
 ### GET /api/v1/favorites?device_id=
 
 按收藏时间倒序分页返回，参数与分页约定同上，返回 `items`（`device_id`、`series_id`、`created_at`）与分页元信息。
+带 `Authorization: Bearer <token>` 时优先按账号读取并忽略 `device_id`。
 
 ### POST /api/v1/series/:id/comments
 
@@ -354,6 +361,76 @@ make media   # 用 ffmpeg 生成 10 秒测试视频到 ./media/last-tide/
 ### GET /api/v1/wallet?device_id=
 
 返回金币余额与最近 30 条签到记录（日期倒序）；没有记录时余额为 0。
+带 `Authorization: Bearer <token>` 时优先按账号读取并忽略 `device_id`。
+
+## 账号与登录（可选）
+
+账号是可选能力：不登录也能继续按 `device_id` 使用全部接口。
+
+### POST /api/v1/auth/register
+
+```json
+{ "email": "user@example.com", "password": "secret123" }
+```
+
+- 邮箱统一转小写并全局唯一，重复注册返回 409/`40901`。
+- 密码使用 bcrypt（cost 10）存储；选择 bcrypt 是因为它自带随机盐、计算成本可调、抗 GPU 暴力破解，
+  且由 `golang.org/x/crypto` 直接提供，无需自研。密码要求 8-72 个字符且同时包含字母与数字。
+- 注册成功返回账号信息（不含密码与 token），需再调用登录接口。
+
+### POST /api/v1/auth/login
+
+同一请求体，成功返回：
+
+```json
+{
+  "code": 0,
+  "message": "ok",
+  "data": {
+    "token": "<JWT>",
+    "token_type": "Bearer",
+    "expires_at": "2026-12-01T12:00:00Z",
+    "account": { "id": 1, "email": "user@example.com", "bound_device_id": "", "created_at": "..." }
+  }
+}
+```
+
+- JWT 为 HS256，密钥来自 `AUTH_JWT_SECRET`（长度不少于 32 个字符），有效期由 `AUTH_JWT_TTL` 控制（默认 2 小时）。
+- 邮箱不存在与密码错误统一返回 401/`40101`，避免账号枚举。
+- 服务端固定校验 `alg=HS256`、`iss=dramahub` 与 `exp`，签名被篡改或过期均返回 401。
+
+### GET /api/v1/me
+
+请求头带 `Authorization: Bearer <token>`，返回当前账号信息；token 缺失、无效或过期返回 401/`40101`。
+
+### POST /api/v1/auth/bind
+
+登录后把设备已有数据归集到账号：
+
+```json
+{ "device_id": "device-abc-123" }
+```
+
+- 把该设备在 `watch_progress`、`favorites`、`wallets`、`checkins` 中的数据复制到账号内部数据键（`acct-` 前缀），
+  原设备数据保留，不影响未登录读取。
+- 同一设备重复绑定幂等，不会重复累加余额；设备已绑定其他账号返回 409/`40901`。
+- 绑定是一次性快照合并：绑定后设备上新产生的进度/签到不会自动同步到账号（签到与写入接口仍按 `device_id`）。
+
+### 账号优先读取规则
+
+`GET /api/v1/progress`、`GET /api/v1/favorites`、`GET /api/v1/wallet` 遵循：
+
+1. 带 `Authorization: Bearer <token>` 且 token 有效：按账号数据读取，忽略 `device_id`；
+2. 带 token 但无效或过期：直接返回 401/`40101`，**不会**回落到设备维度；
+3. 未带 token：按 `device_id` 读取，与之前行为一致。
+
+账号模式下响应中的 `device_id` 字段为账号内部数据键（`acct-...`）。
+
+### 已知缺口
+
+- 不提供找回密码与邮件发送：忘记密码只能重新注册（邮箱唯一，需更换邮箱）。
+- 不支持刷新 token、注销 token 或设备管理；token 到期后需重新登录。
+- 评论与点赞仍只按 `device_id` 归属，绑定设备时不会迁移。
 
 ## 数据库迁移
 
@@ -375,6 +452,7 @@ go run ./cmd/migrate -dir migrations
 - `comments`：剧集评论与一级回复（`parent_id` 指向顶层评论，不支持多级嵌套）
 - `likes`：点赞记录，`device_id + target_type(series|episode) + target_id` 唯一
 - `wallets` / `checkins`：金币余额与每日签到，`device_id + checkin_date` 唯一
+- `accounts`：邮箱账号与 bcrypt 密码哈希，`data_key` 作为账号在业务表中的数据键，`bound_device_id` 记录已归集设备
 
 ## 配置
 
@@ -392,6 +470,8 @@ go run ./cmd/migrate -dir migrations
 | `HTTP_MAX_BODY_BYTES` | `1048576` | 请求体大小上限（字节），默认 1 MiB |
 | `PLAYBACK_SIGNING_SECRET` | `dramahub-dev-secret` | 播放地址签名密钥，长度不少于 16 个字符，生产环境必须覆盖 |
 | `PLAYBACK_URL_TTL` | `10m` | 播放地址有效期 |
+| `AUTH_JWT_SECRET` | `dramahub-dev-jwt-secret-change-me-please` | JWT HS256 密钥，长度不少于 32 个字符，生产环境必须覆盖 |
+| `AUTH_JWT_TTL` | `2h` | 登录 token 有效期 |
 | `PUBLIC_BASE_URL` | `http://127.0.0.1:8080` | 对外访问地址，签名播放地址以它为前缀 |
 | `MEDIA_DIR` | `./media` | 样例媒体静态目录，服务启动时自动创建并打印绝对路径 |
 | `HTTP_CORS_ALLOWED_ORIGINS` | 空 | 允许的跨域来源，逗号分隔；`*` 表示允许任意来源 |

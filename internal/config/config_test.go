@@ -86,6 +86,12 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.Playback.PublicBaseURL != config.DefaultPublicBaseURL {
 		t.Errorf("Playback.PublicBaseURL = %q, want %q", cfg.Playback.PublicBaseURL, config.DefaultPublicBaseURL)
 	}
+	if cfg.Auth.JWTSecret != config.DefaultAuthJWTSecret {
+		t.Errorf("Auth.JWTSecret = %q, want %q", cfg.Auth.JWTSecret, config.DefaultAuthJWTSecret)
+	}
+	if cfg.Auth.JWTTTL != config.DefaultAuthJWTTTL {
+		t.Errorf("Auth.JWTTTL = %v, want %v", cfg.Auth.JWTTTL, config.DefaultAuthJWTTTL)
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
@@ -114,6 +120,8 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("PLAYBACK_URL_TTL", "2m")
 	t.Setenv("PUBLIC_BASE_URL", "https://cdn.dramahub.example/")
 	t.Setenv("MEDIA_DIR", "./tmp-media")
+	t.Setenv("AUTH_JWT_SECRET", "0123456789abcdef0123456789abcdef")
+	t.Setenv("AUTH_JWT_TTL", "30m")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -188,6 +196,12 @@ func TestLoadOverrides(t *testing.T) {
 	if cfg.HTTP.MediaDir != "./tmp-media" {
 		t.Errorf("HTTP.MediaDir = %q, want ./tmp-media", cfg.HTTP.MediaDir)
 	}
+	if cfg.Auth.JWTSecret != "0123456789abcdef0123456789abcdef" {
+		t.Errorf("Auth.JWTSecret = %q, want 0123456789abcdef0123456789abcdef", cfg.Auth.JWTSecret)
+	}
+	if cfg.Auth.JWTTTL != 30*time.Minute {
+		t.Errorf("Auth.JWTTTL = %v, want 30m", cfg.Auth.JWTTTL)
+	}
 }
 
 func TestLoadInvalidValues(t *testing.T) {
@@ -215,6 +229,8 @@ func TestLoadInvalidValues(t *testing.T) {
 		{name: "non-positive playback ttl", key: "PLAYBACK_URL_TTL", value: "0s", wantErr: "PLAYBACK_URL_TTL"},
 		{name: "invalid public base url", key: "PUBLIC_BASE_URL", value: "not-a-url", wantErr: "PUBLIC_BASE_URL"},
 		{name: "unsupported public base scheme", key: "PUBLIC_BASE_URL", value: "ftp://example.com", wantErr: "PUBLIC_BASE_URL"},
+		{name: "too short auth secret", key: "AUTH_JWT_SECRET", value: "short-secret", wantErr: "AUTH_JWT_SECRET"},
+		{name: "non-positive auth ttl", key: "AUTH_JWT_TTL", value: "0s", wantErr: "AUTH_JWT_TTL"},
 	}
 
 	for _, tt := range tests {
@@ -261,6 +277,8 @@ func clearEnv(t *testing.T) {
 		"PLAYBACK_URL_TTL",
 		"PUBLIC_BASE_URL",
 		"MEDIA_DIR",
+		"AUTH_JWT_SECRET",
+		"AUTH_JWT_TTL",
 	} {
 		t.Setenv(key, "")
 	}

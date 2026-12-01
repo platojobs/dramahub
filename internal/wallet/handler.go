@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/platojobs/dramahub/internal/auth"
 	"github.com/platojobs/dramahub/internal/httpx"
 	"github.com/platojobs/dramahub/internal/repository"
 )
@@ -94,9 +95,12 @@ func (h *Handler) CheckIn(c *gin.Context) {
 }
 
 // Wallet 处理 GET /api/v1/wallet?device_id=：余额与最近签到记录。
+// 带有效 Bearer token 时按账号数据键读取，忽略 device_id；未登录时按 device_id 读取。
 func (h *Handler) Wallet(c *gin.Context) {
 	deviceID := strings.TrimSpace(c.Query("device_id"))
-	if !validDeviceID(deviceID) {
+	if account, ok := auth.AccountFrom(c); ok {
+		deviceID = account.DataKey
+	} else if !validDeviceID(deviceID) {
 		httpx.Fail(c, http.StatusBadRequest, httpx.CodeInvalidArgument, "device_id 需为 8-64 位字母、数字或 ._-:")
 		return
 	}

@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/platojobs/dramahub/internal/auth"
 	"github.com/platojobs/dramahub/internal/comments"
 	"github.com/platojobs/dramahub/internal/favorites"
 	"github.com/platojobs/dramahub/internal/likes"
@@ -36,6 +37,9 @@ type Dependencies struct {
 	CommentRepo      *repository.CommentRepository
 	LikeRepo         *repository.LikeRepository
 	WalletRepo       *repository.WalletRepository
+	AccountRepo      *repository.AccountsRepository
+	AuthHandler      *auth.Handler
+	AuthTokens       *auth.Tokenizer
 	PlaybackSigner   *playback.Signer
 	PublicBaseURL    string
 	MediaDir         string
@@ -75,6 +79,13 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	api.GET("/series/:id", seriesHandler.Get)
 	api.GET("/categories", seriesHandler.Categories)
 
+	authRequired := auth.Required(deps.AuthTokens, deps.AccountRepo)
+	authOptional := auth.Optional(deps.AuthTokens, deps.AccountRepo)
+	api.POST("/auth/register", deps.AuthHandler.Register)
+	api.POST("/auth/login", deps.AuthHandler.Login)
+	api.POST("/auth/bind", authRequired, deps.AuthHandler.Bind)
+	api.GET("/me", authRequired, deps.AuthHandler.Me)
+
 	playbackHandler := playback.NewHandler(deps.SeriesRepository, deps.PlaybackSigner, baseURL, mediaDir, deps.Logger)
 	api.GET("/episodes/:id/play", playbackHandler.Issue)
 	api.GET("/episodes/:id/play/verify", playbackHandler.Verify)
@@ -83,12 +94,12 @@ func NewRouter(deps Dependencies) *gin.Engine {
 
 	progressHandler := progress.NewHandler(deps.ProgressRepo, deps.SeriesRepository, deps.Logger)
 	api.PUT("/progress", progressHandler.Put)
-	api.GET("/progress", progressHandler.Get)
+	api.GET("/progress", authOptional, progressHandler.Get)
 
 	favoritesHandler := favorites.NewHandler(deps.FavoriteRepo, deps.SeriesRepository, deps.Logger)
 	api.POST("/favorites", favoritesHandler.Add)
 	api.DELETE("/favorites/:series_id", favoritesHandler.Delete)
-	api.GET("/favorites", favoritesHandler.List)
+	api.GET("/favorites", authOptional, favoritesHandler.List)
 
 	commentsHandler := comments.NewHandler(deps.CommentRepo, deps.SeriesRepository, deps.SeriesRepository, deps.Logger)
 	api.GET("/series/:id/comments", commentsHandler.List)
@@ -102,7 +113,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 
 	walletHandler := wallet.NewHandler(deps.WalletRepo, deps.Logger)
 	api.POST("/checkin", walletHandler.CheckIn)
-	api.GET("/wallet", walletHandler.Wallet)
+	api.GET("/wallet", authOptional, walletHandler.Wallet)
 
 	return router
 }

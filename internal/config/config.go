@@ -37,6 +37,10 @@ const (
 	DefaultPlaybackURLTTL        = 10 * time.Minute
 	DefaultPublicBaseURL         = "http://127.0.0.1:8080"
 	DefaultMediaDir              = "./media"
+
+	// DefaultAuthJWTSecret 仅供本地开发；生产环境必须通过 AUTH_JWT_SECRET 覆盖。
+	DefaultAuthJWTSecret = "dramahub-dev-jwt-secret-change-me-please"
+	DefaultAuthJWTTTL    = 2 * time.Hour
 )
 
 // Config 汇总服务运行所需的全部配置。
@@ -46,6 +50,13 @@ type Config struct {
 	Log      LogConfig
 	DB       DBConfig
 	Playback PlaybackConfig
+	Auth     AuthConfig
+}
+
+// AuthConfig 描述账号登录用的 JWT 配置。
+type AuthConfig struct {
+	JWTSecret string
+	JWTTTL    time.Duration
 }
 
 // PlaybackConfig 描述播放地址签名相关配置。
@@ -123,6 +134,9 @@ func Load() (Config, error) {
 			URLTTL:        DefaultPlaybackURLTTL,
 			PublicBaseURL: strings.TrimRight(envString("PUBLIC_BASE_URL", DefaultPublicBaseURL), "/"),
 		},
+		Auth: AuthConfig{
+			JWTSecret: envString("AUTH_JWT_SECRET", DefaultAuthJWTSecret),
+		},
 	}
 
 	var err error
@@ -164,6 +178,9 @@ func Load() (Config, error) {
 	if cfg.Playback.URLTTL, err = envDuration("PLAYBACK_URL_TTL", DefaultPlaybackURLTTL); err != nil {
 		return Config{}, err
 	}
+	if cfg.Auth.JWTTTL, err = envDuration("AUTH_JWT_TTL", DefaultAuthJWTTTL); err != nil {
+		return Config{}, err
+	}
 	if raw := strings.TrimSpace(os.Getenv("LOG_LEVEL")); raw != "" {
 		if err := cfg.Log.Level.UnmarshalText([]byte(strings.ToLower(raw))); err != nil {
 			return Config{}, fmt.Errorf("配置项 LOG_LEVEL 非法: %q（可选值 debug/info/warn/error）", raw)
@@ -189,6 +206,9 @@ func (c Config) validate() error {
 	}
 	if len(c.Playback.SigningSecret) < 16 {
 		return fmt.Errorf("配置项 PLAYBACK_SIGNING_SECRET 非法: 长度需不少于 16 个字符")
+	}
+	if len(c.Auth.JWTSecret) < 32 {
+		return fmt.Errorf("配置项 AUTH_JWT_SECRET 非法: 长度需不少于 32 个字符")
 	}
 	if strings.TrimSpace(c.HTTP.MediaDir) == "" {
 		return fmt.Errorf("配置项 MEDIA_DIR 不能为空")
