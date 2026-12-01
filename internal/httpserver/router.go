@@ -15,6 +15,7 @@ import (
 	"github.com/platojobs/dramahub/internal/progress"
 	"github.com/platojobs/dramahub/internal/repository"
 	"github.com/platojobs/dramahub/internal/series"
+	"github.com/platojobs/dramahub/internal/wallet"
 )
 
 // ReadinessCheck 描述一项就绪检查，例如数据库连通性。
@@ -34,6 +35,7 @@ type Dependencies struct {
 	FavoriteRepo     *repository.FavoriteRepository
 	CommentRepo      *repository.CommentRepository
 	LikeRepo         *repository.LikeRepository
+	WalletRepo       *repository.WalletRepository
 	PlaybackSigner   *playback.Signer
 	PublicBaseURL    string
 	MediaDir         string
@@ -97,6 +99,10 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	api.PUT("/likes", likesHandler.Add)
 	api.DELETE("/likes", likesHandler.Delete)
 	api.GET("/likes/counts", likesHandler.Counts)
+
+	walletHandler := wallet.NewHandler(deps.WalletRepo, deps.Logger)
+	api.POST("/checkin", walletHandler.CheckIn)
+	api.GET("/wallet", walletHandler.Wallet)
 
 	return router
 }

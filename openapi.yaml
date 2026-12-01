@@ -805,6 +805,72 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /api/v1/checkin:
+    post:
+      summary: 每日签到
+      description: |
+        自然日按东八区（UTC+8）计算；同一设备每日只入账一次，同日重复签到返回
+        already_checked_in=true 且 reward=0、余额不变。连续签到第 n 天奖励
+        min(10 + 5*(n-1), 50)，断签重置为第 1 天。
+      operationId: checkin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CheckinRequest"
+      responses:
+        "200":
+          description: 签到结果（含重复签到）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckinEnvelope"
+        "400":
+          description: device_id 非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /api/v1/wallet:
+    get:
+      summary: 查询金币余额与签到记录
+      description: 返回余额与最近 30 条签到记录，按日期倒序；无记录时余额为 0。
+      operationId: getWallet
+      parameters:
+        - name: device_id
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$"
+      responses:
+        "200":
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WalletEnvelope"
+        "400":
+          description: device_id 非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /media/{filepath}:
     get:
       summary: 获取样例媒体文件
@@ -1374,6 +1440,85 @@ components:
                   like_count:
                     type: integer
                     format: int64
+
+    CheckinRequest:
+      type: object
+      required: [device_id]
+      properties:
+        device_id:
+          type: string
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$"
+
+    CheckinResponse:
+      type: object
+      required: [device_id, date, streak, reward, balance, already_checked_in, created_at]
+      properties:
+        device_id:
+          type: string
+        date:
+          type: string
+          example: "2026-12-01"
+        streak:
+          type: integer
+        reward:
+          type: integer
+          description: 本次入账金币；重复签到为 0
+        balance:
+          type: integer
+          format: int64
+        already_checked_in:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    CheckinEnvelope:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: "#/components/schemas/CheckinResponse"
+
+    WalletEnvelope:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          type: object
+          required: [device_id, balance, checkins]
+          properties:
+            device_id:
+              type: string
+            balance:
+              type: integer
+              format: int64
+            checkins:
+              type: array
+              items:
+                type: object
+                required: [date, streak, reward, created_at]
+                properties:
+                  date:
+                    type: string
+                  streak:
+                    type: integer
+                  reward:
+                    type: integer
+                  created_at:
+                    type: string
+                    format: date-time
 
     ErrorEnvelope:
       type: object

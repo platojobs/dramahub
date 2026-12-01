@@ -338,6 +338,23 @@ make media   # 用 ffmpeg 生成 10 秒测试视频到 ./media/last-tide/
 批量查询点赞数，一次最多 100 个 id，未点赞的返回 0。剧集列表与详情响应中的 `like_count`
 由同一份数据聚合得出（列表用聚合 join，详情用子查询，均非 N+1）。
 
+### POST /api/v1/checkin
+
+每日签到，自然日按**东八区（UTC+8）**计算。选它的理由：产品面向国内用户，签到日应与用户感知的「今天」一致；
+同时用固定时区实现，不依赖容器内的 tzdata。
+
+奖励规则：连续第 n 天奖励 `min(10 + 5*(n-1), 50)`（10/15/20/…/50），断签重置为第 1 天。
+同一设备同一天只入账一次：重复签到返回 200，`already_checked_in=true`、`reward=0`、余额不变；
+并发由 `checkins(device_id, checkin_date)` 唯一键 + 事务保证只入账一次。
+
+```json
+{ "device_id": "device-abc-123" }
+```
+
+### GET /api/v1/wallet?device_id=
+
+返回金币余额与最近 30 条签到记录（日期倒序）；没有记录时余额为 0。
+
 ## 数据库迁移
 
 迁移文件位于 `migrations/`，按文件名升序执行，已执行的版本记录在 `schema_migrations` 表，重复运行会自动跳过。
@@ -357,6 +374,7 @@ go run ./cmd/migrate -dir migrations
 - `favorites`：匿名设备追剧收藏，`device_id + series_id` 唯一，记录首次收藏时间
 - `comments`：剧集评论与一级回复（`parent_id` 指向顶层评论，不支持多级嵌套）
 - `likes`：点赞记录，`device_id + target_type(series|episode) + target_id` 唯一
+- `wallets` / `checkins`：金币余额与每日签到，`device_id + checkin_date` 唯一
 
 ## 配置
 
