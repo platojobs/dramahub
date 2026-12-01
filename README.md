@@ -90,6 +90,7 @@ curl -i http://127.0.0.1:8080/api/v1/episodes/1/play
 | `40301` | 403 | 分集已锁定，无法获取播放地址 |
 | `40302` | 403 | 播放地址已过期 |
 | `40303` | 403 | 播放签名无效 |
+| `40304` | 403 | 无权操作（如删除他人评论） |
 | `40401` | 404 | 资源不存在 |
 | `41301` | 413 | 请求体超过上限 |
 | `50001` | 500 | 服务内部错误 |
@@ -301,6 +302,24 @@ make media   # 用 ffmpeg 生成 10 秒测试视频到 ./media/last-tide/
 
 按收藏时间倒序分页返回，参数与分页约定同上，返回 `items`（`device_id`、`series_id`、`created_at`）与分页元信息。
 
+### POST /api/v1/series/:id/comments
+
+发表评论或一级回复。可选 `episode_id` 关联分集、`parent_id` 指向顶层评论；
+回复的回复会被拒绝（不做多级嵌套）。内容去首尾空白后需为 1-500 字符，空白内容返回 400/`40001`。
+
+```json
+{ "device_id": "device-abc-123", "episode_id": 1, "parent_id": null, "content": "节奏不错" }
+```
+
+### GET /api/v1/series/:id/comments
+
+顶层评论按时间倒序分页，每条包含 `reply_count` 与最早 3 条一级回复（`replies`）。
+
+### DELETE /api/v1/comments/:id?device_id=
+
+仅允许删除本人（同 `device_id`）评论，成功返回 204；他人评论返回 403/`40304`；
+评论不存在返回 404/`40401`。删除顶层评论会级联删除其一级回复。
+
 ## 数据库迁移
 
 迁移文件位于 `migrations/`，按文件名升序执行，已执行的版本记录在 `schema_migrations` 表，重复运行会自动跳过。
@@ -318,6 +337,7 @@ go run ./cmd/migrate -dir migrations
 - `episodes`：所属剧集、集号、标题、时长、播放地址、是否锁定
 - `watch_progress`：匿名设备观看进度，`device_id + series_id` 唯一
 - `favorites`：匿名设备追剧收藏，`device_id + series_id` 唯一，记录首次收藏时间
+- `comments`：剧集评论与一级回复（`parent_id` 指向顶层评论，不支持多级嵌套）
 
 ## 配置
 

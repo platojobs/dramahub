@@ -534,6 +534,156 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
 
+  /api/v1/series/{id}/comments:
+    get:
+      summary: 查询剧集评论
+      description: 顶层评论按时间倒序分页，每条带回复总数与最早 3 条一级回复。
+      operationId: listComments
+      parameters:
+        - name: id
+          in: path
+          description: 剧集 ID
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: page_size
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: 查询成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentListEnvelope"
+        "400":
+          description: 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: 剧集不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+    post:
+      summary: 发表评论或一级回复
+      description: |
+        可选 episode_id 关联分集；可选 parent_id 表示回复，只允许指向顶层评论，
+        不支持多级嵌套。内容去首尾空白后需为 1-500 个字符。
+      operationId: createComment
+      parameters:
+        - name: id
+          in: path
+          description: 剧集 ID
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommentCreate"
+      responses:
+        "200":
+          description: 发布成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentEnvelope"
+        "400":
+          description: 内容/device_id 非法、episode 不属于剧集或回复层级超过一级
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: 剧集、分集或父评论不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /api/v1/comments/{id}:
+    delete:
+      summary: 删除评论
+      description: |
+        仅允许删除与 device_id 相同的本人评论；删除顶层评论会级联删除其一级回复。
+      operationId: deleteComment
+      parameters:
+        - name: id
+          in: path
+          description: 评论 ID
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: device_id
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$"
+      responses:
+        "204":
+          description: 删除成功
+        "400":
+          description: device_id 或评论 id 非法
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: 不是本人评论（40304）
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: 评论不存在
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "500":
+          description: 服务内部错误
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
   /media/{filepath}:
     get:
       summary: 获取样例媒体文件
@@ -913,6 +1063,109 @@ components:
               type: array
               items:
                 $ref: "#/components/schemas/Favorite"
+            page:
+              type: integer
+            page_size:
+              type: integer
+            total:
+              type: integer
+              format: int64
+            has_more:
+              type: boolean
+
+    CommentCreate:
+      type: object
+      required: [device_id, content]
+      properties:
+        device_id:
+          type: string
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$"
+        episode_id:
+          type: integer
+          format: int64
+          minimum: 1
+        parent_id:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 仅允许指向顶层评论；顶层评论此字段为空
+        content:
+          type: string
+          minLength: 1
+          maxLength: 500
+
+    Comment:
+      type: object
+      required: [id, series_id, device_id, content, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        series_id:
+          type: integer
+          format: int64
+        episode_id:
+          type: integer
+          format: int64
+          nullable: true
+        device_id:
+          type: string
+        parent_id:
+          type: integer
+          format: int64
+          nullable: true
+        content:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    CommentTopLevel:
+      allOf:
+        - $ref: "#/components/schemas/Comment"
+        - type: object
+          required: [reply_count, replies]
+          properties:
+            reply_count:
+              type: integer
+              format: int64
+            replies:
+              type: array
+              description: 最早 3 条一级回复
+              items:
+                $ref: "#/components/schemas/Comment"
+
+    CommentEnvelope:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          $ref: "#/components/schemas/Comment"
+
+    CommentListEnvelope:
+      type: object
+      required: [code, message, data]
+      properties:
+        code:
+          type: integer
+          example: 0
+        message:
+          type: string
+          example: ok
+        data:
+          type: object
+          required: [items, page, page_size, total, has_more]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: "#/components/schemas/CommentTopLevel"
             page:
               type: integer
             page_size:

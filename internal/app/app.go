@@ -63,6 +63,7 @@ func New(cfg config.Config, logger *slog.Logger) (*App, error) {
 		SeriesRepository: repository.NewSeriesRepository(db),
 		ProgressRepo:     repository.NewProgressRepository(db),
 		FavoriteRepo:     repository.NewFavoriteRepository(db),
+		CommentRepo:      repository.NewCommentRepository(db),
 		PlaybackSigner:   playback.NewSigner(cfg.Playback.SigningSecret, cfg.Playback.URLTTL),
 		PublicBaseURL:    cfg.Playback.PublicBaseURL,
 		MediaDir:         mediaDir,

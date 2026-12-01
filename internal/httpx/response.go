@@ -14,6 +14,7 @@ const (
 	CodeEpisodeLocked    = 40301
 	CodePlayURLExpired   = 40302
 	CodeInvalidSignature = 40303
+	CodeNotOwner         = 40304
 	CodeNotFound         = 40401
 	CodePayloadTooLarge  = 41301
 	CodeInternal         = 50001
